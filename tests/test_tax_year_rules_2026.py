@@ -106,7 +106,7 @@ class TaxYearReferenceFixture2026Tests(unittest.TestCase):
                 self.assertTrue(source["applicable_section"].strip())
                 self.assertTrue(source["url"].startswith("https://"))
                 if source["published_at"] is not None:
-                    self.assertRegex(source["published_at"], r"^\\d{4}-\\d{2}-\\d{2}$")
+                    self.assertRegex(source["published_at"], r"^\d{4}-\d{2}-\d{2}$")
 
     def test_download_directory_and_nta_as_of_dates_are_not_publication_dates(self):
         pub = FIXTURE["source_registry"]["irs.pub946-2025"]
