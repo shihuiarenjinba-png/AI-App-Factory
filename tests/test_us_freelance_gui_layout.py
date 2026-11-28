@@ -75,7 +75,7 @@ class FirstRunLayoutTests(unittest.TestCase):
     def test_existing_non_cash_book_shows_review_required_and_exits(self):
         parent = Mock()
         error = ui.LedgerError("Existing book is marked 'accrual'. REVIEW REQUIRED.")
-        with patch.object(ui, "Store", side_effect=error), \\
+        with patch.object(ui, "Store", side_effect=error), \
              patch.object(ui.messagebox, "showerror") as showerror:
             with self.assertRaises(SystemExit) as raised:
                 ui.open_store_or_hold(parent)
