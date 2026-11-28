@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 import subprocess
 import time
@@ -22,10 +23,10 @@ def ledger_snapshot():
     db = Path(os.environ["APPDATA"]) / "USFreelanceLedger" / "books.sqlite3"
     if not db.is_file():
         raise AssertionError("Expected isolated US ledger database is missing")
-    with sqlite3.connect(str(db)) as conn:
-        with sqlite3.connect(":memory:") as snapshot:
+    with closing(sqlite3.connect(str(db))) as conn:
+        with closing(sqlite3.connect(":memory:")) as snapshot:
             conn.backup(snapshot)
-            dump = "\\n".join(snapshot.iterdump()).encode("utf-8")
+            dump = "\n".join(snapshot.iterdump()).encode("utf-8")
     return {"path": str(db), "sha256": hashlib.sha256(dump).hexdigest()}
 
 def capture(label):
