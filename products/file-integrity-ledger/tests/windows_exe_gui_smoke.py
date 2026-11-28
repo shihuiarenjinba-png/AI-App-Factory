@@ -10,7 +10,7 @@ import sys
 import time
 import traceback
 
-from pywinauto import Desktop, keyboard
+from pywinauto import Desktop, keyboard, mouse
 
 exe = Path(sys.argv[1]).resolve()
 out = Path(sys.argv[2]).resolve()
@@ -57,6 +57,19 @@ try:
         baseline_path = work / "baseline.json"
         baseline_path.write_text(json.dumps(baseline), encoding="utf-8")
 
+        def type_path_into_native_dialog(dialog, destination):
+            dialog.set_focus()
+            keyboard.send_keys("%n")
+            keyboard.send_keys("^a")
+            # Escape pywinauto's keyboard metacharacters in paths (notably
+            # the "~" in Windows runner short names such as RUNNER~1).
+            path_keys = str(destination)
+            for token in ("~", "+", "^", "%", "{", "}"):
+                path_keys = path_keys.replace(token, "\\" + token)
+            keyboard.send_keys(path_keys, with_spaces=True, vk_packet=True)
+            keyboard.send_keys("{ENTER}")
+            dialog.wait_not("visible", timeout=15)
+
         def open_baseline():
             # Tk's common file picker is a native Win32 dialog, not a child of
             # the app's UIA tree. Use the Win32 backend for dialogs and keep UIA
@@ -66,19 +79,8 @@ try:
             dialog = Desktop(backend="win32").window(title_re=".*Open snapshot.*")
             dialog.wait("visible", timeout=15)
             # The Windows 11 common picker exposes the filename combo as a
-            # non-Edit control to Win32/UIA. Its File name field is focused on
-            # open; use the native keyboard path rather than a guessed control ID.
-            dialog.set_focus()
-            keyboard.send_keys("%n")
-            keyboard.send_keys("^a")
-            # Escape pywinauto's keyboard metacharacters in paths (notably
-            # the "~" in Windows runner short names such as RUNNER~1).
-            path_keys = str(baseline_path)
-            for token in ("~", "+", "^", "%", "{", "}"):
-                path_keys = path_keys.replace(token, "\\" + token)
-            keyboard.send_keys(path_keys, with_spaces=True, vk_packet=True)
-            keyboard.send_keys("{ENTER}")
-            dialog.wait_not("visible", timeout=15)
+            # non-Edit control to Win32/UIA. Use the native keyboard path.
+            type_path_into_native_dialog(dialog, baseline_path)
             time.sleep(0.7)
             window.wait("visible", timeout=10)
             assert proc.poll() is None, "EXE exited after opening the snapshot"
@@ -120,6 +122,51 @@ try:
         verify_expected("04-missing", "MISSING")
         assert not target.exists(), "Fixture deletion did not occur"
         receipt["steps"].append("fixture_only_no_user_files_accessed")
+
+        # Exercise the actual Export CSV button and native Save As dialog.
+        # The button's location is anchored to the first-use screenshot; no
+        # application code or keyboard shortcuts are added for this test.
+        csv_path = work / "export.csv"
+        rect = window.rectangle()
+        mouse.click(button="left", coords=(rect.left + 566, rect.top + 123))
+        save_dialog = Desktop(backend="win32").window(title_re=".*Export CSV.*")
+        save_dialog.wait("visible", timeout=15)
+        save_dialog.capture_as_image().save(out / "05-csv-save-dialog.png")
+        type_path_into_native_dialog(save_dialog, csv_path)
+        time.sleep(0.5)
+        window.wait("visible", timeout=10)
+        assert proc.poll() is None, "EXE exited after CSV export"
+        assert csv_path.is_file(), "Native CSV save dialog did not create the selected file"
+        raw_csv = csv_path.read_bytes()
+        assert raw_csv.startswith(b"\\xef\\xbb\\xbf"), "CSV is missing UTF-8 BOM"
+        with csv_path.open("r", encoding="utf-8-sig", newline="") as handle:
+            rows = list(csv.reader(handle))
+        expected_header = ["path", "bytes", "sha256", "status"]
+        assert rows and rows[0] == expected_header, f"Unexpected CSV header: {rows[:1]}"
+        assert len(rows) == 2, f"Expected one exported fixture row, got {len(rows) - 1}"
+        assert rows[1][0] == str(target), "CSV path does not match the disposable fixture"
+        assert rows[1][1] == str(baseline["entries"][0]["size"]), "CSV byte count mismatch"
+        assert rows[1][2] == baseline["entries"][0]["sha256"], "CSV digest mismatch"
+        assert rows[1][3] == "MISSING", f"CSV status mismatch: {rows[1][3]}"
+        window.capture_as_image().save(out / "06-csv-exported.png")
+        assert (out / "06-csv-exported.png").stat().st_size > 1000
+        receipt["csv_export"] = {
+            "filename": csv_path.name,
+            "sha256": hashlib.sha256(raw_csv).hexdigest(),
+            "bytes": len(raw_csv),
+            "header": rows[0],
+            "data_rows": len(rows) - 1,
+            "fixture_status": rows[1][3],
+            "utf8_bom": True,
+            "screenshot": "06-csv-exported.png",
+        }
+        receipt.setdefault("visual_observations", []).append({
+            "label": "csv-exported", "expected_status": "CSV exported",
+            "screenshot": "06-csv-exported.png",
+            "note": "Native Save As dialog completed; exported CSV independently parsed and checked",
+        })
+        receipt["steps"].append("native_csv_export_dialog_completed_and_csv_validated")
+
     window.close()
     proc.wait(timeout=15)
     assert proc.returncode == 0, f"Native EXE exit code {proc.returncode}"
