@@ -95,6 +95,19 @@ class TaxYearReferenceFixture2026Tests(unittest.TestCase):
                     self.assertEqual(source["published_at"], rule["published_at"])
                     self.assertEqual(source["status"], rule["source"]["status"])
 
+        for source_id, source in registry.items():
+            with self.subTest(source_id=source_id):
+                self.assertEqual(source["source_id"], source_id)
+                for field in required:
+                    self.assertIn(field, source)
+                self.assertIn(source["status"], {"FINAL", "PARTIAL", "DRAFT"})
+                self.assertIsInstance(source["source_revision_year"], int)
+                self.assertTrue(source["source_scope"].strip())
+                self.assertTrue(source["applicable_section"].strip())
+                self.assertTrue(source["url"].startswith("https://"))
+                if source["published_at"] is not None:
+                    self.assertRegex(source["published_at"], r"^\\d{4}-\\d{2}-\\d{2}$")
+
     def test_download_directory_and_nta_as_of_dates_are_not_publication_dates(self):
         pub = FIXTURE["source_registry"]["irs.pub946-2025"]
         self.assertEqual(pub["source_revision_year"], 2025)
