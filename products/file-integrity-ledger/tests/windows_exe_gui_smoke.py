@@ -138,7 +138,7 @@ try:
         assert proc.poll() is None, "EXE exited after CSV export"
         assert csv_path.is_file(), "Native CSV save dialog did not create the selected file"
         raw_csv = csv_path.read_bytes()
-        assert raw_csv.startswith(b"\\xef\\xbb\\xbf"), "CSV is missing UTF-8 BOM"
+        assert raw_csv.startswith(b"\xef\xbb\xbf"), "CSV is missing UTF-8 BOM"
         with csv_path.open("r", encoding="utf-8-sig", newline="") as handle:
             rows = list(csv.reader(handle))
         expected_header = ["path", "bytes", "sha256", "status"]
