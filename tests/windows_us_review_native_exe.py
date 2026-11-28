@@ -181,6 +181,19 @@ def run_case(accept):
                            "screenshot": after,
                            "scope": "arithmetic only; not a legal tax-rate assertion"}
         else:
+            decline_result = wait_window("Tax review cancelled")
+            decline_text = "\n".join([decline_result.window_text()] +
+                [child.window_text() for child in decline_result.descendants()])
+            expected_feedback = "No calculation was opened. Your ledger was not changed."
+            if expected_feedback.lower() not in decline_text.lower():
+                capture("native_decline_result_mismatch")
+                raise AssertionError(f"Native decline feedback missing: {decline_text!r}")
+            decline_feedback = {
+                "title": decline_result.window_text(),
+                "observed_dialog": decline_text,
+                "screenshot": capture("native_decline_result"),
+            }
+            click_named(decline_result, "OK")
             after = capture("native_declined_main")
             assert not any("Tax / fixed assets" in w.window_text()
                            for w in Desktop(backend="win32").windows()
@@ -192,7 +205,8 @@ def run_case(accept):
                         "dialog_method": "native Win32 click_input, no monkeypatch",
                         "before": before, "after": after, "no_posting": True,
                         "ledger_before": ledger_before, "ledger_after": ledger_after,
-                        **({"usd_sales_tax_result": calculation} if accept else {})})
+                        **({"usd_sales_tax_result": calculation} if accept else {}),
+                        **({"decline_result": decline_feedback} if not accept else {})})
     finally:
         subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"],
                        capture_output=True, text=True, timeout=15)
