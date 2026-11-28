@@ -95,7 +95,7 @@ class App(tk.Tk):
 
     def build(self):
         ttk.Label(self,text="Freelance Ledger US",font=("Segoe UI",18,"bold")).pack(anchor="w",padx=14,pady=(14,2))
-        ttk.Label(self,text="United States only · USD · local-only · CASH-BASIS BOOKKEEPING ONLY. Enter the date cash was received or paid. No accrual, A/R or A/P accounting; tax decisions remain manual and review-required.").pack(anchor="w",padx=14)
+        ttk.Label(self,text="United States only · USD · local-only · CASH-BASIS BOOKKEEPING ONLY. Enter the date cash was received or paid. No accrual, A/R or A/P accounting; tax decisions remain manual and review-required.",wraplength=920,justify="left").pack(anchor="w",padx=14)
         p=ttk.Panedwindow(self,orient="horizontal");p.pack(fill="both",expand=True,padx=14,pady=10)
         f=ttk.Labelframe(p,text="Transaction",padding=10);p.add(f,weight=1)
         ttk.Label(f,text="Accounting basis").grid(row=0,column=0,sticky="w")
