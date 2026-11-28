@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools.build_windows_msix import source_head, verify_assets, verify_inputs
+from tools.build_windows_msix import source_branch, source_head, verify_assets, verify_inputs
 import xml.etree.ElementTree as ET
 import zipfile
 
@@ -95,6 +95,39 @@ def msix_data(path:Path)->dict:
                   executable_sha256=exe_digest.hexdigest())
     return fields
 
+
+def validate_app_handoff(data:dict,approved:dict,source_sha:str,branch:str,actual:dict)->None:
+    """Fail closed unless every Windows-all-auto APP intake field matches verified inputs."""
+    if not isinstance(data,dict) or not isinstance(approved,dict) or not isinstance(actual,dict):
+        fail("APP handoff metadata or verified inputs are invalid")
+    expected={
+        "schema_version":1,
+        "source_repository":"https://github.com/"+OWNER+"/AI-App-Factory",
+        "source_sha":source_sha,
+        "type":"app",
+        "package":"package.msix",
+        "status":"QA_UNSIGNED",
+        "expected_head_sha":source_sha,
+        "factory_head_sha":source_sha,
+        "product_type":"APP",
+        "source_factory":"AI-App-Factory",
+        "source_branch":branch,
+        "request_id":approved.get("request_id"),
+        "store_id":approved.get("store_id"),
+        "display_name":approved.get("display_name"),
+        "prebuilt_exe_sha256":actual.get("executable_sha256"),
+        "package_sha256":actual.get("package_sha256"),
+        "package_bytes":actual.get("package_bytes"),
+        "package_version_gate":approved.get("package_version_gate"),
+        "identity":{key:actual[key] for key in ("name","publisher","version")},
+    }
+    for field,value in expected.items():
+        if value is None or data.get(field)!=value:
+            fail("APP handoff field missing or mismatched: "+field)
+    if not isinstance(data.get("prebuilt_exe_sha256"),str) or not re.fullmatch(r"[0-9a-f]{64}",data["prebuilt_exe_sha256"]):
+        fail("APP handoff executable SHA-256 is invalid")
+
+
 def create_handoff(repo_root:Path,slug:str,package:Path,output:Path,source_sha:str)->dict:
     if not isinstance(slug,str) or not SLUG.fullmatch(slug):fail("invalid product slug")
     if not SHA40.fullmatch(str(source_sha)):fail("invalid Git source commit")
@@ -170,6 +203,21 @@ def create_handoff(repo_root:Path,slug:str,package:Path,output:Path,source_sha:s
     }
     if expected_assets is not None:
         result["asset_sha256"]=expected_assets
+    if kind=="app":
+        branch=source_branch(repo_root)
+        result.update({
+            "product_type":"APP",
+            "source_factory":"AI-App-Factory",
+            "source_branch":branch,
+            "expected_head_sha":source_sha,
+            "factory_head_sha":source_sha,
+            "request_id":approved["request_id"],
+            "store_id":approved["store_id"],
+            "display_name":approved["display_name"],
+            "prebuilt_exe_sha256":actual["executable_sha256"],
+            "package_version_gate":approved["package_version_gate"],
+        })
+        validate_app_handoff(result,approved,source_sha,branch,actual)
     dest=output/"factory-msix-handoff"
     if dest.exists():fail("output artifact already exists")
     dest.mkdir(parents=True)

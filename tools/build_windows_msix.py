@@ -28,6 +28,7 @@ NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{2,49}$")
 STORE_ID = re.compile(r"^[A-Za-z0-9]{8,32}$")
 VERSION = re.compile(r"^\d{1,5}\.\d{1,5}\.\d{1,5}\.\d{1,5}$")
 SHA = re.compile(r"^[0-9a-f]{40}$")
+BRANCH = re.compile(r"^codex/[A-Za-z0-9._/-]{1,120}$")
 ASSETS = ("StoreLogo.png", "Square150.png", "Square44.png")
 ASSET_DIMS = {
     "StoreLogo.png": (300, 300),
@@ -62,6 +63,21 @@ def source_head(root: Path) -> str:
     if not SHA.fullmatch(head):
         raise ValueError("unusable source Git HEAD")
     return head
+
+
+def source_branch(root: Path) -> str:
+    """Return only an attached, safe codex work branch for source-bound APP builds."""
+    root = Path(root).resolve(strict=True)
+    branch = _git(root, "branch", "--show-current")
+    if (
+        not isinstance(branch, str)
+        or not BRANCH.fullmatch(branch)
+        or ".." in branch
+        or "//" in branch
+        or "\\" in branch
+    ):
+        raise ValueError("source branch must be an isolated codex work branch")
+    return branch
 
 
 def identity_path_for(product: Path) -> Path:
@@ -166,6 +182,7 @@ def verify_inputs(root: Path, slug: str) -> tuple[Path, dict]:
     if not isinstance(slug, str) or not SLUG.fullmatch(slug):
         raise ValueError("unsafe product slug")
     source_sha = source_head(root)
+    current_branch = source_branch(root)
 
     if (root / "products").is_symlink():
         raise ValueError("linked products directory forbidden")
@@ -195,6 +212,8 @@ def verify_inputs(root: Path, slug: str) -> tuple[Path, dict]:
     source_fields = ("source_sha", "verified_source_sha", "expected_head_sha")
     if any(cfg.get(field) != source_sha for field in source_fields):
         raise ValueError("stale approved Identity: source binding does not match current HEAD")
+    if cfg.get("source_branch") != current_branch:
+        raise ValueError("approved Identity source branch does not match current branch")
     expected_request = f"app-{slug}-{source_sha[:12]}"
     if cfg.get("request_id") != expected_request:
         raise ValueError("approved Identity request ID does not match current source")
@@ -212,6 +231,13 @@ def verify_inputs(root: Path, slug: str) -> tuple[Path, dict]:
     store_id = cfg.get("store_id")
     if not isinstance(store_id, str) or not STORE_ID.fullmatch(store_id):
         raise ValueError("Partner Center Store ID missing or invalid")
+    display_name = cfg.get("display_name")
+    if (
+        not isinstance(display_name, str)
+        or not 1 <= len(display_name) <= 100
+        or any(ord(c) < 32 or ord(c) == 127 for c in display_name)
+    ):
+        raise ValueError("Missing or invalid verified Display Name")
 
     verifier = cfg.get("verified_by")
     if (
@@ -253,10 +279,10 @@ def verify_inputs(root: Path, slug: str) -> tuple[Path, dict]:
     if any(int(component) > 65535 for component in version.split(".")):
         raise ValueError("Package Version component exceeds MSIX limit")
     version_gate = cfg.get("package_version_gate")
-    if version_gate is not None and str(version_gate).upper() not in {
+    if not isinstance(version_gate, str) or version_gate.upper() not in {
         "PASS", "APPROVED", "VERIFIED"
     }:
-        raise ValueError("authoritative Package Version gate is not approved")
+        raise ValueError("authoritative Package Version gate is not approved or missing")
 
     if (product / "main.py").is_symlink() or not (product / "main.py").is_file():
         raise ValueError("main.py absent or linked")

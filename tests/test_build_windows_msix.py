@@ -73,6 +73,10 @@ class WindowsPackageContractTests(unittest.TestCase):
             check=True,
             capture_output=True,
         )
+        subprocess.run(
+            ["git", "-C", str(self.root), "branch", "-M", "codex/demo-product"],
+            check=True,
+        )
         self.source_sha = subprocess.run(
             ["git", "-C", str(self.root), "rev-parse", "HEAD"],
             check=True,
@@ -93,6 +97,7 @@ class WindowsPackageContractTests(unittest.TestCase):
             "verified_source_sha": self.source_sha,
             "expected_head_sha": self.source_sha,
             "store_id": "9PTEST123",
+            "display_name": "Demo Product",
             "name": "OkinawaDesktopTools.Demo",
             "publisher": "CN=TEST",
             "version": "1.0.0.0",
@@ -143,6 +148,54 @@ class WindowsPackageContractTests(unittest.TestCase):
         held = dict(self.identity, package_version_gate="HOLD")
         self.write_identity(held)
         with self.assertRaisesRegex(ValueError, "Version gate is not approved"):
+            verify_inputs(self.root, "demo-product")
+
+    def test_missing_null_and_unknown_package_version_gate_are_rejected(self):
+        cases = ("MISSING", None, "UNKNOWN")
+        for gate in cases:
+            with self.subTest(gate=gate):
+                candidate = dict(self.identity)
+                if gate == "MISSING":
+                    candidate.pop("package_version_gate", None)
+                else:
+                    candidate["package_version_gate"] = gate
+                self.write_identity(candidate)
+                with self.assertRaisesRegex(ValueError, "Version gate is not approved"):
+                    verify_inputs(self.root, "demo-product")
+
+    def test_all_explicit_approved_package_version_gate_values_pass(self):
+        for gate in ("PASS", "APPROVED", "VERIFIED"):
+            with self.subTest(gate=gate):
+                self.write_identity(dict(self.identity, package_version_gate=gate))
+                product, cfg = verify_inputs(self.root, "demo-product")
+                self.assertTrue(product.samefile(self.product))
+                self.assertEqual(cfg["package_version_gate"], gate)
+
+    def test_source_branch_mismatch_is_rejected(self):
+        self.write_identity(dict(self.identity, source_branch="codex/another-product"))
+        with self.assertRaisesRegex(ValueError, "source branch"):
+            verify_inputs(self.root, "demo-product")
+
+    def test_missing_source_branch_is_rejected(self):
+        candidate = dict(self.identity)
+        candidate.pop("source_branch")
+        self.write_identity(candidate)
+        with self.assertRaisesRegex(ValueError, "source branch"):
+            verify_inputs(self.root, "demo-product")
+
+    def test_non_codex_branch_is_rejected(self):
+        subprocess.run(
+            ["git", "-C", str(self.root), "branch", "-M", "main"],
+            check=True,
+        )
+        with self.assertRaisesRegex(ValueError, "isolated codex work branch"):
+            verify_inputs(self.root, "demo-product")
+
+    def test_missing_display_name_is_rejected(self):
+        candidate = dict(self.identity)
+        candidate.pop("display_name")
+        self.write_identity(candidate)
+        with self.assertRaisesRegex(ValueError, "Display Name"):
             verify_inputs(self.root, "demo-product")
 
     def test_identity_cannot_be_committed_into_the_source(self):

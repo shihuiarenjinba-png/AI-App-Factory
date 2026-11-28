@@ -8,7 +8,7 @@ import zipfile
 import struct
 import zlib
 
-from tools.msix_handoff import create_handoff
+from tools.msix_handoff import create_handoff, validate_app_handoff
 
 XML=(b'<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10">'
      b'<Identity Name="OkinawaDesktopTools.Demo" Publisher="CN=TEST" Version="1.0.0.0"/>'
@@ -64,6 +64,7 @@ class FactoryTransportTests(unittest.TestCase):
 
         self.git("add",".")
         self.git("commit","-qm","immutable app source and Store assets")
+        self.git("branch","-M","codex/handoff-fixture")
         self.source_sha=self.git("rev-parse","HEAD")
         self.request_id=f"app-demo-product-{self.source_sha[:12]}"
         self.approved={
@@ -78,6 +79,7 @@ class FactoryTransportTests(unittest.TestCase):
             "verified_source_sha":self.source_sha,
             "expected_head_sha":self.source_sha,
             "store_id":"9PTESTING",
+            "display_name":"Demo Product",
             "name":"OkinawaDesktopTools.Demo",
             "publisher":"CN=TEST",
             "version":"1.0.0.0",
@@ -132,8 +134,89 @@ class FactoryTransportTests(unittest.TestCase):
         saved=self.root/"exports/factory-msix-handoff"
         self.assertEqual((saved/"package.msix").read_bytes(),self.package.read_bytes())
         self.assertEqual(meta["package_sha256"],hashlib.sha256(self.package.read_bytes()).hexdigest())
-        self.assertEqual(meta["executable_sha256"],hashlib.sha256(b"windows test executable").hexdigest())
+        expected_exe_sha=hashlib.sha256(b"windows test executable").hexdigest()
+        self.assertEqual(meta["executable_sha256"],expected_exe_sha)
+        self.assertEqual(meta["prebuilt_exe_sha256"],expected_exe_sha)
+        self.assertEqual(meta["product_type"],"APP")
+        self.assertEqual(meta["source_factory"],"AI-App-Factory")
+        self.assertEqual(meta["source_repository"],"https://github.com/shihuiarenjinba-png/AI-App-Factory")
+        self.assertEqual(meta["source_branch"],"codex/handoff-fixture")
+        self.assertEqual(meta["source_sha"],self.source_sha)
+        self.assertEqual(meta["expected_head_sha"],self.source_sha)
+        self.assertEqual(meta["factory_head_sha"],self.source_sha)
+        self.assertEqual(meta["request_id"],self.request_id)
+        self.assertEqual(meta["store_id"],self.approved["store_id"])
+        self.assertEqual(meta["display_name"],self.approved["display_name"])
+        self.assertEqual(meta["package_version_gate"],self.approved["package_version_gate"])
+        actual={
+            "package_sha256":meta["package_sha256"],
+            "package_bytes":meta["package_bytes"],
+            "executable_sha256":expected_exe_sha,
+            "name":meta["identity"]["name"],
+            "publisher":meta["identity"]["publisher"],
+            "version":meta["identity"]["version"],
+        }
+        validate_app_handoff(meta,self.approved,self.source_sha,"codex/handoff-fixture",actual)
         self.assertEqual(set(meta["asset_sha256"]),{"StoreLogo.png","Square150.png","Square44.png"})
+
+    def test_app_handoff_rejects_missing_or_mutated_windows_intake_fields(self):
+        meta=self.create()
+        actual={
+            "package_sha256":meta["package_sha256"],
+            "package_bytes":meta["package_bytes"],
+            "executable_sha256":meta["prebuilt_exe_sha256"],
+            "name":meta["identity"]["name"],
+            "publisher":meta["identity"]["publisher"],
+            "version":meta["identity"]["version"],
+        }
+        mutations={
+            "product_type":"GAME",
+            "source_factory":"Other-Factory",
+            "source_repository":"https://github.com/evil/AI-App-Factory",
+            "source_branch":"codex/old-source",
+            "source_sha":"0"*40,
+            "expected_head_sha":"0"*40,
+            "factory_head_sha":"0"*40,
+            "request_id":"app-demo-product-000000000000",
+            "store_id":"9POTHERID",
+            "display_name":"Other Product",
+            "prebuilt_exe_sha256":"0"*64,
+            "package_version_gate":"HOLD",
+        }
+        for field,wrong in mutations.items():
+            with self.subTest(field=field):
+                changed=dict(meta)
+                changed[field]=wrong
+                with self.assertRaisesRegex(ValueError,"APP handoff field missing or mismatched"):
+                    validate_app_handoff(changed,self.approved,self.source_sha,"codex/handoff-fixture",actual)
+                missing=dict(meta)
+                missing.pop(field)
+                with self.assertRaisesRegex(ValueError,"APP handoff field missing or mismatched"):
+                    validate_app_handoff(missing,self.approved,self.source_sha,"codex/handoff-fixture",actual)
+
+    def test_source_branch_mismatch_fails(self):
+        self.approved["source_branch"]="codex/another-branch"
+        self.save_approved()
+        with self.assertRaisesRegex(ValueError,"source branch"):
+            self.create()
+
+    def test_request_id_mismatch_fails(self):
+        self.approved["request_id"]="app-demo-product-000000000000"
+        self.save_approved()
+        with self.assertRaisesRegex(ValueError,"request ID"):
+            self.create()
+
+    def test_missing_store_id_fails(self):
+        self.approved.pop("store_id")
+        self.save_approved()
+        with self.assertRaisesRegex(ValueError,"Store ID"):
+            self.create()
+
+    def test_missing_display_name_fails(self):
+        self.approved.pop("display_name")
+        self.save_approved()
+        with self.assertRaisesRegex(ValueError,"Display Name"):
+            self.create()
 
     def test_no_partner_center_evidence_fails(self):
         self.approved["reviewed"]=False
