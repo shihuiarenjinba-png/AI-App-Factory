@@ -39,12 +39,14 @@ class BankReceiptTests(unittest.TestCase):
         self.assertEqual(receipt["difference_cents"], 0)
         self.assertTrue(Path(receipt["csv_path"]).exists())
         txt = Path(receipt["text_path"]).read_text(encoding="utf-8")
+        self.assertIn("Cash-basis bookkeeping only.", txt)
         self.assertIn("Opening USD: 100.00", txt)
         self.assertIn("Difference USD: 0.00", txt)
         self.assertIn("BANK_RECONCILE_MEMBERS", txt)
         self.assertIn("CSV: ", txt)
         with Path(receipt["csv_path"]).open(encoding="utf-8-sig", newline="") as f:
             rows = list(csv.DictReader(f))
+        self.assertTrue(any(r["field"] == "accounting_basis" and r["value"] == "cash basis" for r in rows))
         self.assertTrue(any(r["field"] == "closing_usd" and r["value"] == "150.25" for r in rows))
         self.assertTrue(any(r["record_type"] == "member" and r["reference_id"] == str(self.tid) for r in rows))
         after = self.store.conn.execute("SELECT amount_cents FROM transactions WHERE id=?", (self.tid,)).fetchone()[0]

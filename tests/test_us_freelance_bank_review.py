@@ -1,6 +1,7 @@
 """Headless US bank review tests: no IRS tax treatment is inferred."""
 import ast
 import importlib.util
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -94,14 +95,39 @@ class BankReviewTests(unittest.TestCase):
         self.assertEqual(bank.match_statuses(self.store.conn)[second], "RECONCILED")
         self.assertEqual(self.store.annual_summary(2026)["net"], 800)
 
-    def test_accrual_books_cannot_masquerade_as_cash_statement(self):
+    def test_accrual_books_are_held_before_reconciliation_schema_or_writes(self):
         self.store.close()
-        self.store = core.Store(Path(self.tmp.name) / "accrual.sqlite3", "accrual")
-        txn = self.add("income", "100")
-        with self.assertRaises(bank.BankReviewError):
-            bank.match_transaction(self.store.conn, txn, "Bank", "2026-10-31")
-        with self.assertRaises(bank.BankReviewError):
-            bank.statement_preview(self.store.conn, "Bank", "2026-10-31", "0", "100")
+        path = Path(self.tmp.name) / "accrual.sqlite3"
+        conn = sqlite3.connect(path)
+        try:
+            conn.execute("CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT NOT NULL)")
+            conn.execute("INSERT INTO meta VALUES('accounting_method','accrual')")
+            conn.execute("CREATE TABLE transactions(id INTEGER PRIMARY KEY,txn_date TEXT,kind TEXT,amount_cents INTEGER,category TEXT)")
+            conn.execute("INSERT INTO transactions VALUES(1,'2026-10-01','income',10000,'Business income')")
+            conn.commit()
+        finally:
+            conn.close()
+        before = path.read_bytes()
+        with self.assertRaisesRegex(core.LedgerError, "REVIEW REQUIRED"):
+            core.Store(path)
+        self.assertEqual(path.read_bytes(), before)
+
+        conn = sqlite3.connect(path)
+        try:
+            operations = [
+                ("match", lambda: bank.match_transaction(conn, 1, "Bank", "2026-10-31")),
+                ("unmatch", lambda: bank.unmatch_transaction(conn, 1)),
+                ("statuses", lambda: bank.match_statuses(conn)),
+                ("preview", lambda: bank.statement_preview(conn, "Bank", "2026-10-31", "0", "0")),
+                ("finalize", lambda: bank.finalize_statement(conn, "Bank", "2026-10-31", "0", "0")),
+                ("cancel", lambda: bank.cancel_statement(conn, "Bank", "2026-10-31")),
+            ]
+            for name, operation in operations:
+                with self.subTest(operation=name), self.assertRaises(bank.BankReviewError):
+                    operation()
+        finally:
+            conn.close()
+        self.assertEqual(path.read_bytes(), before)
 
     def test_invalid_inputs_and_backdated_statement(self):
         transaction = self.add("income", "10", "2026-10-15")

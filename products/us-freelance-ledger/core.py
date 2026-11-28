@@ -6,7 +6,7 @@ from pathlib import Path
 
 CATEGORIES=["Business income","Advertising","Car and truck expenses - review","Commissions and fees","Contract labor","Insurance","Interest","Legal and professional services","Office expense","Rent or lease","Repairs and maintenance","Supplies","Taxes and licenses - review","Travel - review","Meals - review","Utilities","Business use of home - review","Depreciation / Section 179 - review","Inventory / COGS - review","Other expenses"]
 DOCUMENT_TYPES=["Receipt","Invoice","Bank statement","Card statement","1099 form","Contract","Mileage/supporting record","Other"]
-METHODS=("cash","accrual")
+METHODS=("cash",)
 SUGGEST_RULES=[
  ("Advertising",["advertising","ad spend","google ads","meta ads","marketing"]),
  ("Car and truck expenses - review",["mileage","gasoline","fuel","parking","toll","vehicle","car"]),
@@ -75,10 +75,52 @@ def usd_to_cents(v):
 
 class Store:
     def __init__(self,path=None,accounting_method="cash"):
-        if accounting_method not in METHODS: raise LedgerError("Accounting method must be cash or accrual")
-        self.path=Path(path) if path else default_db_path(); self.path.parent.mkdir(parents=True,exist_ok=True)
-        self.conn=sqlite3.connect(self.path); self.conn.row_factory=sqlite3.Row; self._schema()
-        if self._meta("accounting_method") is None:self._set_meta("accounting_method",accounting_method)
+        if accounting_method != "cash":
+            raise LedgerError("This release supports cash-basis bookkeeping only; accrual accounting is not supported.")
+        self.path=Path(path) if path else default_db_path()
+        self.path.parent.mkdir(parents=True,exist_ok=True)
+        self.conn=sqlite3.connect(self.path)
+        self.conn.row_factory=sqlite3.Row
+        try:
+            existing_method=self._existing_accounting_method()
+            self._schema()
+            if existing_method is None:
+                self._set_meta("accounting_method","cash")
+        except Exception:
+            self.conn.close()
+            raise
+    def _existing_accounting_method(self):
+        try:
+            tables={row[0] for row in self.conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )}
+            if "meta" in tables:
+                row=self.conn.execute(
+                    "SELECT value FROM meta WHERE key='accounting_method'"
+                ).fetchone()
+                if row is not None:
+                    method=row[0]
+                    if method != "cash":
+                        raise LedgerError(
+                            f"Existing book is marked '{method}'. This release supports cash-basis bookkeeping only. "
+                            "REVIEW REQUIRED: this release will not convert or modify the book."
+                        )
+                    return method
+            if "transactions" in tables:
+                count=self.conn.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
+                if count:
+                    raise LedgerError(
+                        "Existing book has transactions but no verified accounting-basis marker. "
+                        "REVIEW REQUIRED: this release will not assume cash or accrual, convert, or modify it."
+                    )
+            return None
+        except LedgerError:
+            raise
+        except sqlite3.DatabaseError as exc:
+            raise LedgerError(
+                "Existing book's accounting basis could not be verified. "
+                "REVIEW REQUIRED: no migration or write was performed."
+            ) from exc
     def _schema(self):
         self.conn.executescript("""
         PRAGMA foreign_keys=ON;
@@ -95,12 +137,21 @@ class Store:
     def _set_meta(self,k,v):
         self.conn.execute("INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(k,v)); self.conn.commit()
     @property
-    def accounting_method(self):return self._meta("accounting_method") or "cash"
+    def accounting_method(self):
+        method=self._meta("accounting_method")
+        if method != "cash":
+            raise LedgerError("Book accounting basis changed or is unreadable; REVIEW REQUIRED.")
+        return method
+    @property
+    def accounting_basis(self):
+        return "cash basis"
     def set_accounting_method(self,method):
-        if method not in METHODS:raise LedgerError("Accounting method must be cash or accrual")
-        if self.conn.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]:raise LedgerError("Accounting method is locked after the first transaction")
-        self._set_meta("accounting_method",method)
+        if method != "cash":
+            raise LedgerError("This release is cash-basis only; accrual accounting is not supported.")
+        if self.accounting_method != "cash":
+            raise LedgerError("Book accounting basis is not verified; REVIEW REQUIRED.")
     def add(self,txn_date,kind,amount,category,payer_payee="",document_type="",document_path="",memo=""):
+        """Record the date cash was actually received or paid; accrual recognition is not supported."""
         txn_date=validate_date(txn_date)
         if kind not in {"income","expense"}:raise LedgerError("Type must be income or expense")
         if not category.strip():raise LedgerError("Category is required")
@@ -112,24 +163,32 @@ class Store:
     def rows(self,limit=10000):
         return [dict(r) for r in self.conn.execute("SELECT * FROM transactions ORDER BY txn_date DESC,id DESC LIMIT ?",(min(max(int(limit),1),10000),)).fetchall()]
     def monthly(self,year,month):
+        """Summarize cash received/paid in the supplied calendar month."""
+        self.accounting_method
         rows=self.conn.execute("SELECT kind,COALESCE(SUM(amount_cents),0) t FROM transactions WHERE txn_date LIKE ? GROUP BY kind",(f"{year:04d}-{month:02d}-%",)).fetchall()
         out={"income":0,"expense":0}
         for r in rows:out[r["kind"]]=int(r["t"])
         out["net"]=out["income"]-out["expense"];return out
     def annual_summary(self,year):
+        """Summarize cash received/paid in the supplied calendar year."""
+        self.accounting_method
         rows=self.conn.execute("SELECT kind,COALESCE(SUM(amount_cents),0) t FROM transactions WHERE txn_date LIKE ? GROUP BY kind",(f"{year:04d}-%",)).fetchall()
         out={"income":0,"expense":0}
         for r in rows:out[r["kind"]]=int(r["t"])
         out["net"]=out["income"]-out["expense"]
         return out
     def schedule_c_prep_summary(self,year):
+        """Group cash-basis bookkeeping entries by kind and category for review."""
+        self.accounting_method
         rows=self.conn.execute("SELECT kind,category,SUM(amount_cents) t FROM transactions WHERE txn_date LIKE ? GROUP BY kind,category ORDER BY kind,category",(f"{year:04d}-%",)).fetchall()
         return [dict(r) for r in rows]
     def export_csv(self,target):
+        """Export explicitly labelled cash dates and the cash-basis accounting scope."""
+        self.accounting_method
         target=Path(target);target.parent.mkdir(parents=True,exist_ok=True)
         with target.open("w",encoding="utf-8-sig",newline="") as f:
-            w=csv.writer(f);w.writerow(["date","type","amount_usd","category","payer_payee","document_type","document_reference","memo","accounting_method"])
-            for r in reversed(self.rows()):w.writerow([r["txn_date"],r["kind"],f'{r["amount_cents"]/100:.2f}',r["category"],r["payer_payee"],r["document_type"],r["document_path"],r["memo"],self.accounting_method])
+            w=csv.writer(f);w.writerow(["cash_date","type","amount_usd","category","payer_payee","document_type","document_reference","memo","accounting_basis"])
+            for r in reversed(self.rows()):w.writerow([r["txn_date"],r["kind"],f'{r["amount_cents"]/100:.2f}',r["category"],r["payer_payee"],r["document_type"],r["document_path"],r["memo"],self.accounting_basis])
         return target
     def backup(self,target):
         target=Path(target);target.parent.mkdir(parents=True,exist_ok=True);d=sqlite3.connect(target)

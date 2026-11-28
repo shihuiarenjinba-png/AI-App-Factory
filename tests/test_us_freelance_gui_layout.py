@@ -72,6 +72,20 @@ class FirstRunLayoutTests(unittest.TestCase):
         self.assertEqual(buttons["Undo match"], {"row": 1, "column": 0})
         self.assertEqual(buttons["Undo checked"], {"row": 1, "column": 1})
 
+    def test_existing_non_cash_book_shows_review_required_and_exits(self):
+        parent = Mock()
+        error = ui.LedgerError("Existing book is marked 'accrual'. REVIEW REQUIRED.")
+        with patch.object(ui, "Store", side_effect=error), \
+             patch.object(ui.messagebox, "showerror") as showerror:
+            with self.assertRaises(SystemExit) as raised:
+                ui.open_store_or_hold(parent)
+        self.assertEqual(raised.exception.code, 2)
+        showerror.assert_called_once()
+        self.assertIn("REVIEW REQUIRED", showerror.call_args.args[0])
+        self.assertIn("No migration, conversion, or write was performed.",
+                      showerror.call_args.args[1])
+        parent.destroy.assert_called_once()
+
     def test_gui_check_statement_only_finalizes_zero_difference(self):
         fake = SimpleNamespace(store=SimpleNamespace(conn=object()), refresh=Mock())
         prompts = ["Checking", "2026-10-31", "0.00", "10.00"]
@@ -134,8 +148,9 @@ class FirstRunLayoutTests(unittest.TestCase):
                     summary = app.summary_label
                     ledger = app.ledger_frame
                     self.assertIn("\n", app.summary.get())
-                    self.assertIn("monthly bookkeeping net", app.summary.get())
-                    self.assertIn("YTD income USD", app.summary.get())
+                    self.assertIn("Cash-basis bookkeeping", app.summary.get())
+                    self.assertIn("monthly net", app.summary.get())
+                    self.assertIn("Cash-basis YTD income USD", app.summary.get())
                     self.assertIn("(not taxable income)", app.summary.get())
                     self.assertGreaterEqual(int(summary.cget("wraplength")), 220)
                     self.assertLessEqual(int(summary.cget("wraplength")), ledger.winfo_width())
