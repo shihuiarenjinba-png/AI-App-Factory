@@ -140,10 +140,19 @@ jobs:
           $native = Get-Content app-smoke-evidence/native_receipt.json -Raw | ConvertFrom-Json
           if (@($native.scenarios).Count -ne 2) { throw 'Native receipt incomplete' }
           if (@($native.scenarios | Where-Object { $_.dialog_method -notlike 'native*' }).Count -ne 0) { throw 'Native method mismatch' }
+          $declined = @($native.scenarios | Where-Object { $_.case -eq 'decline' })
+          if ($declined.Count -ne 1) { throw 'Native decline receipt ambiguous' }
+          foreach ($token in @('No calculation was opened', 'Your ledger was not changed')) {
+            if (!$declined[0].decline_result.observed_dialog.Contains($token)) { throw "Native decline result missing: $token" }
+          }
       - name: Hash evidence and source
         shell: pwsh
         run: |
           Get-FileHash tests/windows_us_review_gui_smoke.py,products/us-freelance-ledger/main.py,app-smoke-dist/USFreelanceLedgerSmoke.exe -Algorithm SHA256 | Format-Table -AutoSize | Out-String | Out-File app-smoke-evidence/hashes.txt
+          Copy-Item app-smoke-dist/USFreelanceLedgerSmoke.exe app-smoke-evidence/USFreelanceLedgerSmoke.exe
+          $artifactExe = (Get-FileHash app-smoke-evidence/USFreelanceLedgerSmoke.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          $builtExe = (Get-FileHash app-smoke-dist/USFreelanceLedgerSmoke.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($artifactExe -ne $builtExe) { throw 'Uploaded product EXE bytes differ from built EXE' }
           "source_sha=$env:APP_SOURCE_SHA" | Out-File app-smoke-evidence/source.txt
       - name: Verify evidence provenance and write immutable manifest
         shell: pwsh
@@ -163,6 +172,11 @@ jobs:
             if ($scenario.no_posting -ne $true) { throw 'Native no-posting assertion missing' }
             if (!$scenario.ledger_before.sha256 -or $scenario.ledger_before.sha256 -ne $scenario.ledger_after.sha256) { throw 'Native SQLite snapshot mismatch' }
           }
+          $declined = @($native.scenarios | Where-Object { $_.case -eq 'decline' })
+          if ($declined.Count -ne 1) { throw 'Native decline receipt ambiguous' }
+          foreach ($token in @('No calculation was opened', 'Your ledger was not changed')) {
+            if (!$declined[0].decline_result.observed_dialog.Contains($token)) { throw "Native decline result missing: $token" }
+          }
           $approved = @($native.scenarios | Where-Object { $_.case -eq 'approve' })
           if ($approved.Count -ne 1) { throw 'Native approval receipt ambiguous' }
           $usd = $approved[0].usd_sales_tax_result
@@ -177,6 +191,8 @@ jobs:
           if ($receipt.request_sha256 -ne $request) { throw 'Receipt request SHA mismatch' }
           if ($recordedExe -ne $exe) { throw 'EXE SHA mismatch' }
           if ($native.exe_sha256 -ne $exe) { throw 'Native EXE SHA mismatch' }
+          $artifactExe = (Get-FileHash app-smoke-evidence/USFreelanceLedgerSmoke.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($artifactExe -ne $exe) { throw 'Artifact product EXE SHA mismatch' }
           if ($receipt.dialog_method -notlike '*NOT native*') { throw 'Dialog evidence classification missing' }
           if (@($receipt.scenarios).Count -ne 2) { throw 'Expected approve and decline receipts' }
           $cases = @($receipt.scenarios | ForEach-Object { $_.case })
@@ -191,6 +207,10 @@ jobs:
             native_receipt_sha256 = $nativeSha
             native_review_scenarios = $nativeCases
             native_usd_fixture = '100 USD at manually entered 8 percent; tax 8 USD; gross 108 USD'
+            native_decline_result = 'No calculation was opened. Your ledger was not changed.'
+            product_exe_artifact_path = 'USFreelanceLedgerSmoke.exe'
+            product_exe_artifact_sha256 = $exe
+            product_exe_artifact_type = 'QA-only unsigned Windows EXE; not an MSIX or Store-ready package'
             native_sqlite_no_posting_verified = $true
             windows_run_id = $env:GITHUB_RUN_ID
             review_scenarios = $cases
