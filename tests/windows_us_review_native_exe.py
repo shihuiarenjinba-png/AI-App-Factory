@@ -60,12 +60,18 @@ def find_tax_button(main):
     # The captured runner screenshot and Win32 tree identify the review action
     # between Add transaction and Export CSV in the left Transaction pane.
     # Derive the target from live pane geometry, never screen pixels.
+    main_rect = main.rectangle()
     pane_candidates = [c for c in main.descendants()
                        if c.class_name() == "TkChild" and
-                       170 <= c.rectangle().width() <= 260 and
-                       c.rectangle().height() >= 400]
+                       c.rectangle().height() >= 400 and
+                       0.17 * main_rect.width() <= c.rectangle().width() <= 0.40 * main_rect.width() and
+                       c.rectangle().left < main_rect.left + 0.45 * main_rect.width()]
     if len(pane_candidates) != 1:
-        raise AssertionError(f"Transaction pane ambiguous: {len(pane_candidates)}")
+        raise AssertionError(
+            "Transaction pane ambiguous: "
+            f"{len(pane_candidates)}; main={main_rect}; "
+            f"candidates={[str(c.rectangle()) for c in pane_candidates]}"
+        )
     pane = pane_candidates[0].rectangle()
     buttons = [c for c in main.descendants()
                if c.class_name() == "TkChild" and
