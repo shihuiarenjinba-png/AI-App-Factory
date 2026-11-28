@@ -6,6 +6,9 @@ on:
       - 'tests/fixtures/tax_year_rules_2026.json'
       - 'tests/test_tax_year_rules_2026.py'
       - '.github/workflows/tax-year-fixture-contract.yml'
+  push:
+    branches:
+      - qa/us-jp-tax-year-source-metadata-20261129
   workflow_dispatch:
 
 permissions:
