@@ -99,6 +99,7 @@ def run_fixture(output_dir: Path) -> dict:
         identity = {
             "schema_version": "1.0",
             "reviewed": True,
+            "operator_verified": True,
             "source": "partner_center",
             "request_id": f"app-demo-product-{source_sha[:12]}",
             "product_type": "APP",

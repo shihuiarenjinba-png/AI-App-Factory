@@ -200,7 +200,7 @@ class FactoryTransportTests(unittest.TestCase):
                     validate_app_handoff(changed,self.approved,self.source_sha,"codex/handoff-fixture",actual,approved_identity_bytes=approved_bytes)
                 missing=dict(meta)
                 missing.pop(field)
-                with self.assertRaisesRegex(ValueError,"APP handoff field missing or mismatched"):
+                with self.assertRaisesRegex(ValueError,expected_error):
                     validate_app_handoff(missing,self.approved,self.source_sha,"codex/handoff-fixture",actual,approved_identity_bytes=approved_bytes)
 
     def test_missing_modified_or_malformed_approved_identity_bundle_fails(self):

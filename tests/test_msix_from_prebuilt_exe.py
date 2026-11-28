@@ -89,6 +89,7 @@ class PinnedExeMsixTests(unittest.TestCase):
         self.identity = {
             "schema_version": "1.0",
             "reviewed": True,
+            "operator_verified": True,
             "source": "partner_center",
             "request_id": self.request_id,
             "product_type": "APP",
