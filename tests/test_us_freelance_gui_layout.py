@@ -133,7 +133,7 @@ class FirstRunLayoutTests(unittest.TestCase):
                     self.assertLessEqual(app.winfo_height(), 720)
                     summary = app.summary_label
                     ledger = app.ledger_frame
-                    self.assertIn("\\n", app.summary.get())
+                    self.assertIn("\n", app.summary.get())
                     self.assertIn("monthly bookkeeping net", app.summary.get())
                     self.assertIn("YTD income USD", app.summary.get())
                     self.assertIn("(not taxable income)", app.summary.get())
