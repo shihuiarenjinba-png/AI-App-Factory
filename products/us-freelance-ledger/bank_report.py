@@ -32,8 +32,8 @@ def _cell(value: object) -> str:
 
 
 def _read_receipt(conn: sqlite3.Connection, account: str, statement_date: str) -> dict:
-    _schema(conn)
     _require_cash_book(conn)
+    _schema(conn)
     account, statement_date = _account(account), _day(statement_date)
     if conn.in_transaction:
         raise BankReviewError("Finish the current database operation before exporting")
@@ -137,7 +137,8 @@ def _read_receipt(conn: sqlite3.Connection, account: str, statement_date: str) -
         conn.commit()
         return {
             "account": account, "statement_date": statement_date, "status": status,
-            "reconciliation_id": rid, "opening_cents": opening, "closing_cents": closing,
+            "reconciliation_id": rid, "accounting_basis": "cash basis",
+            "opening_cents": opening, "closing_cents": closing,
             "movement_cents": movement, "difference_cents": 0,
             "transaction_ids": ids, "members": members, "audit": relevant,
         }
@@ -162,7 +163,7 @@ def export_bank_report(conn: sqlite3.Connection, account: str, statement_date: s
     human = target.with_suffix(".txt")
     generated = datetime.now(timezone.utc).isoformat(timespec="seconds")
     records = [["record_type", "field", "reference_id", "value", "notes"]]
-    for field in ("account", "statement_date", "status", "reconciliation_id"):
+    for field in ("account", "statement_date", "status", "reconciliation_id", "accounting_basis"):
         records.append(["statement", field, "", _cell(report[field]), ""])
     for field in ("opening_cents", "closing_cents", "movement_cents", "difference_cents"):
         records.append(["statement", field.replace("_cents", "_usd"), "", _usd(report[field]), ""])
@@ -181,8 +182,8 @@ def export_bank_report(conn: sqlite3.Connection, account: str, statement_date: s
     output = io.StringIO(newline="")
     csv.writer(output).writerows(records)
     text = [
-        "US Freelance Ledger — manual bank reconciliation receipt",
-        "Bookkeeping only. Not verified by a bank; not a tax determination.",
+        "US Freelance Ledger — cash-basis manual bank reconciliation receipt",
+        "Cash-basis bookkeeping only. Not verified by a bank; not a tax determination.",
         f"Generated UTC: {generated}",
         f"CSV: {target}", f"Readable report: {human}",
         f"Account: {report['account']}",
