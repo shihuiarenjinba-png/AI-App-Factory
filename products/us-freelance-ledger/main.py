@@ -455,7 +455,7 @@ class App(tk.Tk):
             self.tree.insert("","end",iid=str(r["id"]),values=(r["txn_date"],r["kind"],f'USD {r["amount_cents"]/100:,.2f}',r["category"],r["payer_payee"],r["memo"],status))
         d=date.today();s=self.store.monthly(d.year,d.month);y=self.store.annual_summary(d.year)
         self.summary.set(
-            f"{d:%B %Y} monthly bookkeeping net USD {s['net']/100:,.2f}\\n"
+            f"{d:%B %Y} monthly bookkeeping net USD {s['net']/100:,.2f}\n"
             f"YTD income USD {y['income']/100:,.2f} | "
             f"expenses USD {y['expense']/100:,.2f} | "
             f"net USD {y['net']/100:,.2f} (not taxable income)"
