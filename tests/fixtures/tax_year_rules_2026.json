@@ -2,6 +2,100 @@
   "schema_version": 1,
   "fixture_id": "jp-us-asset-tax-year-2026",
   "retrieved_on": "2026-11-26",
+  "source_registry": {
+    "irs.rev-proc-2025-32": {
+      "source_id": "irs.rev-proc-2025-32",
+      "jurisdiction": "US-FEDERAL",
+      "tax_year": 2026,
+      "source_revision_year": 2025,
+      "published_at": "2025-11-03",
+      "effective_from": "2026-01-01",
+      "effective_through": null,
+      "source_scope": "US federal income tax inflation-adjusted Section 179 limits for taxable years beginning in 2026.",
+      "applicable_section": "Rev. Proc. 2025-32, §4.24; IRC §179(b)(1), §179(b)(2), and §179(b)(5)(A).",
+      "status": "FINAL",
+      "title": "Internal Revenue Bulletin: 2025-45; Rev. Proc. 2025-32",
+      "url": "https://www.irs.gov/irb/2025-45_IRB"
+    },
+    "irs.pub946-2025": {
+      "source_id": "irs.pub946-2025",
+      "jurisdiction": "US-FEDERAL",
+      "tax_year": 2026,
+      "source_revision_year": 2025,
+      "published_at": null,
+      "effective_from": "2025-01-20",
+      "effective_through": null,
+      "source_scope": "2025 edition of Publication 946; the 2026 section describes certain qualified property acquired and placed in service after 2025-01-19. Eligibility, elections, and statutory exclusions apply.",
+      "applicable_section": "Publication 946 (2025), What's New for 2026; Chapter 3, Certain Qualified Property Acquired and Placed in Service After January 19, 2025; IRC §168(k).",
+      "status": "FINAL",
+      "title": "Publication 946 (2025), How To Depreciate Property",
+      "url": "https://www.irs.gov/publications/p946",
+      "retrieval_metadata": {
+        "downloads_directory_date": "2026-03-13",
+        "filename": "p946--2025.pdf",
+        "directory_url": "https://www.irs.gov/downloads/irs-prior",
+        "note": "Directory timestamp is retrieval metadata only; it is not an official publication date."
+      }
+    },
+    "irs.form4562-2026-draft": {
+      "source_id": "irs.form4562-2026-draft",
+      "jurisdiction": "US-FEDERAL",
+      "tax_year": 2026,
+      "source_revision_year": 2026,
+      "published_at": null,
+      "effective_from": "2026-01-01",
+      "effective_through": "2026-12-31",
+      "source_scope": "Draft 2026 Form 4562 only. The IRS cover sheet states DRAFT—NOT FOR FILING. This draft is reference-only and is not used as authority for numeric fixture rules.",
+      "applicable_section": "2026 Form 4562 draft, Parts I, II, III, and V; draft cover sheet.",
+      "status": "DRAFT",
+      "title": "2026 Form 4562 (Draft)",
+      "url": "https://www.irs.gov/pub/irs-dft/f4562--dft.pdf"
+    },
+    "irs.instructions-form4562-2025-final": {
+      "source_id": "irs.instructions-form4562-2025-final",
+      "jurisdiction": "US-FEDERAL",
+      "tax_year": 2025,
+      "source_revision_year": 2025,
+      "published_at": null,
+      "effective_from": "2025-01-01",
+      "effective_through": "2025-12-31",
+      "source_scope": "Final 2025 Instructions for Form 4562. This is a 2025 instruction revision, not a 2026 instruction revision.",
+      "applicable_section": "Instructions for Form 4562 (2025), Part I and Part II, including line 14.",
+      "status": "FINAL",
+      "title": "Instructions for Form 4562 (2025)",
+      "url": "https://www.irs.gov/instructions/i4562"
+    },
+    "irs.instructions-form4562-2025-draft": {
+      "source_id": "irs.instructions-form4562-2025-draft",
+      "jurisdiction": "US-FEDERAL",
+      "tax_year": 2025,
+      "source_revision_year": 2025,
+      "published_at": null,
+      "effective_from": "2025-01-01",
+      "effective_through": "2025-12-31",
+      "source_scope": "Archived early-release 2025 instructions. The IRS cover sheet states DRAFT—NOT FOR FILING; do not promote this archived draft to FINAL.",
+      "applicable_section": "Draft Instructions for Form 4562 (2025), Parts I–V.",
+      "status": "DRAFT",
+      "title": "2025 Instructions for Form 4562 (Draft)",
+      "url": "https://www.irs.gov/pub/irs-dft/i4562--dft.pdf",
+      "superseded_by": "irs.instructions-form4562-2025-final"
+    },
+    "nta.no2100-2026": {
+      "source_id": "nta.no2100-2026",
+      "jurisdiction": "JP-INDIVIDUAL-INCOME-TAX",
+      "tax_year": 2026,
+      "source_revision_year": 2026,
+      "published_at": null,
+      "source_as_of_date": "2026-04-01",
+      "effective_from": "2006-04-01",
+      "effective_through": "2029-03-31",
+      "source_scope": "Japan individual income tax depreciation overview; qualifying blue-return taxpayers and business-use depreciable assets, subject to the conditions and exclusions in notes 3–5.",
+      "applicable_section": "NTA Tax Answer No.2100, notes 3, 4, and 5.",
+      "status": "FINAL",
+      "title": "No.2100 減価償却のあらまし",
+      "url": "https://www.nta.go.jp/taxes/shiraberu/taxanswer/shotoku/2100.htm"
+    }
+  },
   "status": "REFERENCE_ONLY_REVIEW_REQUIRED",
   "auto_apply": false,
   "product_code_consumption": false,
@@ -23,9 +117,22 @@
           "source": {
             "title": "Internal Revenue Bulletin: 2025-45; Rev. Proc. 2025-32",
             "url": "https://www.irs.gov/irb/2025-45_IRB",
-            "published_on": "2025-11-03",
-            "source_section": "Rev. Proc. 2025-32, §4.24 (2026 adjusted items)"
-          }
+            "source_section": "Rev. Proc. 2025-32, §4.24 (2026 adjusted items)",
+            "source_id": "irs.rev-proc-2025-32",
+            "source_revision_year": 2025,
+            "published_at": "2025-11-03",
+            "status": "FINAL"
+          },
+          "jurisdiction": "US-FEDERAL",
+          "tax_year": 2026,
+          "source_id": "irs.rev-proc-2025-32",
+          "source_revision_year": 2025,
+          "published_at": "2025-11-03",
+          "effective_from": "2026-01-01",
+          "effective_through": null,
+          "source_scope": "US federal income tax inflation-adjusted Section 179 limits for taxable years beginning in 2026.",
+          "applicable_section": "Rev. Proc. 2025-32, §4.24; IRC §179(b)(1), §179(b)(2), and §179(b)(5)(A).",
+          "status": "FINAL"
         },
         {
           "rule_id": "us.special_depreciation.qualified_property.after_2025-01-19",
@@ -49,15 +156,30 @@
             "title": "Publication 946 (2025), How To Depreciate Property",
             "url": "https://www.irs.gov/publications/p946",
             "edition": "2025",
-            "irs_download_directory_date": "2026-03-13",
-            "irs_download_directory_filename": "p946--2025.pdf",
-            "irs_download_directory_url": "https://www.irs.gov/downloads/irs-prior",
-            "source_metadata_note": "The IRS downloads directory date is retained as directory metadata, not represented as the publication date.",
             "source_sections": [
               "What's New for 2026",
               "Chapter 3: Certain Qualified Property Acquired and Placed in Service After January 19, 2025"
-            ]
-          }
+            ],
+            "source_id": "irs.pub946-2025",
+            "source_revision_year": 2025,
+            "published_at": null,
+            "status": "FINAL",
+            "retrieval_metadata": {
+              "downloads_directory_date": "2026-03-13",
+              "filename": "p946--2025.pdf",
+              "directory_url": "https://www.irs.gov/downloads/irs-prior",
+              "note": "Directory timestamp is retrieval metadata only; it is not an official publication date."
+            }
+          },
+          "jurisdiction": "US-FEDERAL",
+          "source_id": "irs.pub946-2025",
+          "source_revision_year": 2025,
+          "published_at": null,
+          "effective_from": "2025-01-20",
+          "effective_through": null,
+          "source_scope": "2025 edition of Publication 946; the 2026 section describes certain qualified property acquired and placed in service after 2025-01-19. Eligibility, elections, and statutory exclusions apply.",
+          "applicable_section": "Publication 946 (2025), What's New for 2026; Chapter 3, Certain Qualified Property Acquired and Placed in Service After January 19, 2025; IRC §168(k).",
+          "status": "PARTIAL"
         }
       ]
     },
@@ -83,8 +205,22 @@
             "title": "No.2100 減価償却のあらまし",
             "url": "https://www.nta.go.jp/taxes/shiraberu/taxanswer/shotoku/2100.htm",
             "source_as_of_date": "2026-04-01",
-            "source_note": "注3・注4・注5"
-          }
+            "source_note": "注3・注4・注5",
+            "source_id": "nta.no2100-2026",
+            "source_revision_year": 2026,
+            "published_at": null,
+            "status": "FINAL"
+          },
+          "jurisdiction": "JP-INDIVIDUAL-INCOME-TAX",
+          "tax_year": 2026,
+          "source_id": "nta.no2100-2026",
+          "source_revision_year": 2026,
+          "published_at": null,
+          "effective_from": "2006-04-01",
+          "effective_through": "2026-03-31",
+          "source_scope": "Japan individual income tax depreciation overview; qualifying blue-return taxpayers and business-use depreciable assets, subject to the conditions and exclusions in notes 3–5.",
+          "applicable_section": "NTA Tax Answer No.2100, notes 3, 4, and 5.",
+          "status": "FINAL"
         },
         {
           "rule_id": "jp.blue_return.small_asset.2026.post_cutover",
@@ -104,8 +240,22 @@
             "title": "No.2100 減価償却のあらまし",
             "url": "https://www.nta.go.jp/taxes/shiraberu/taxanswer/shotoku/2100.htm",
             "source_as_of_date": "2026-04-01",
-            "source_note": "注3・注4・注5"
-          }
+            "source_note": "注3・注4・注5",
+            "source_id": "nta.no2100-2026",
+            "source_revision_year": 2026,
+            "published_at": null,
+            "status": "FINAL"
+          },
+          "jurisdiction": "JP-INDIVIDUAL-INCOME-TAX",
+          "tax_year": 2026,
+          "source_id": "nta.no2100-2026",
+          "source_revision_year": 2026,
+          "published_at": null,
+          "effective_from": "2026-04-01",
+          "effective_through": "2029-03-31",
+          "source_scope": "Japan individual income tax depreciation overview; qualifying blue-return taxpayers and business-use depreciable assets, subject to the conditions and exclusions in notes 3–5.",
+          "applicable_section": "NTA Tax Answer No.2100, notes 3, 4, and 5.",
+          "status": "FINAL"
         }
       ]
     }

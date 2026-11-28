@@ -41,7 +41,12 @@ class TaxYearReferenceFixture2026Tests(unittest.TestCase):
         self.assertEqual(rule["maximum_expense_usd"], 2_560_000)
         self.assertEqual(rule["phaseout_threshold_usd"], 4_090_000)
         self.assertEqual(rule["sport_utility_vehicle_cost_cap_usd"], 32_000)
-        self.assertEqual(rule["source"]["published_on"], "2025-11-03")
+        self.assertEqual(rule["source"]["published_at"], "2025-11-03")
+        self.assertEqual(rule["source_revision_year"], 2025)
+        self.assertEqual(rule["published_at"], "2025-11-03")
+        self.assertEqual(rule["status"], "FINAL")
+        self.assertEqual(rule["source"]["source_id"], "irs.rev-proc-2025-32")
+        self.assertEqual(rule["source"]["source_revision_year"], 2025)
         self.assertEqual(rule["source"]["source_section"], "Rev. Proc. 2025-32, §4.24 (2026 adjusted items)")
 
     def test_us_bonus_depreciation_is_qualified_property_not_universal(self):
@@ -57,18 +62,85 @@ class TaxYearReferenceFixture2026Tests(unittest.TestCase):
         self.assertEqual(rule["long_production_period_or_certain_aircraft_election_percent"], 60)
         self.assertIn("not a general 2026 default rate", rule["note"])
         self.assertEqual(rule["source"]["edition"], "2025")
-        self.assertNotIn("published_on", rule["source"])
-        self.assertEqual(rule["source"]["irs_download_directory_date"], "2026-03-13")
-        self.assertEqual(rule["source"]["irs_download_directory_filename"], "p946--2025.pdf")
-        self.assertEqual(rule["source"]["irs_download_directory_url"], "https://www.irs.gov/downloads/irs-prior")
-        self.assertIn("not represented as the publication date", rule["source"]["source_metadata_note"])
+        self.assertEqual(rule["source_revision_year"], 2025)
+        self.assertIsNone(rule["published_at"])
+        self.assertIsNone(rule["source"]["published_at"])
+        self.assertEqual(rule["source"]["source_id"], "irs.pub946-2025")
+        self.assertEqual(rule["source"]["retrieval_metadata"]["downloads_directory_date"], "2026-03-13")
+        self.assertEqual(rule["source"]["retrieval_metadata"]["filename"], "p946--2025.pdf")
+        self.assertIn("not an official publication date", rule["source"]["retrieval_metadata"]["note"])
+        self.assertEqual(rule["status"], "PARTIAL")
+
+    def test_each_rule_and_source_has_explicit_version_and_effective_metadata(self):
+        required = (
+            "jurisdiction", "tax_year", "source_id", "source_revision_year",
+            "published_at", "effective_from", "effective_through",
+            "source_scope", "applicable_section", "status",
+        )
+        registry = FIXTURE["source_registry"]
+        for jurisdiction, section in FIXTURE["jurisdictions"].items():
+            for rule in section["rules"]:
+                with self.subTest(rule=rule["rule_id"]):
+                    for field in required:
+                        self.assertIn(field, rule)
+                    self.assertEqual(rule["jurisdiction"], jurisdiction)
+                    self.assertEqual(rule["tax_year"], section["tax_year"])
+                    self.assertIn(rule["status"], {"FINAL", "PARTIAL", "DRAFT"})
+                    source = registry[rule["source_id"]]
+                    for field in required:
+                        self.assertIn(field, source)
+                    self.assertEqual(source["jurisdiction"], rule["jurisdiction"])
+                    self.assertEqual(source["tax_year"], rule["tax_year"])
+                    self.assertEqual(source["source_revision_year"], rule["source_revision_year"])
+                    self.assertEqual(source["published_at"], rule["published_at"])
+                    self.assertEqual(source["status"], rule["source"]["status"])
+
+    def test_download_directory_and_nta_as_of_dates_are_not_publication_dates(self):
+        pub = FIXTURE["source_registry"]["irs.pub946-2025"]
+        self.assertEqual(pub["source_revision_year"], 2025)
+        self.assertIsNone(pub["published_at"])
+        self.assertEqual(pub["retrieval_metadata"]["downloads_directory_date"], "2026-03-13")
+        nta = FIXTURE["source_registry"]["nta.no2100-2026"]
+        self.assertEqual(nta["source_revision_year"], 2026)
+        self.assertEqual(nta["source_as_of_date"], "2026-04-01")
+        self.assertIsNone(nta["published_at"])
+        self.assertNotEqual(nta["source_as_of_date"], nta["published_at"])
+
+    def test_2026_irs_draft_form_stays_draft_and_is_not_a_rule_source(self):
+        draft = FIXTURE["source_registry"]["irs.form4562-2026-draft"]
+        self.assertEqual(draft["source_revision_year"], 2026)
+        self.assertEqual(draft["tax_year"], 2026)
+        self.assertIsNone(draft["published_at"])
+        self.assertEqual(draft["status"], "DRAFT")
+        self.assertIn("DRAFT—NOT FOR FILING", draft["source_scope"])
+        used_source_ids = {
+            rule["source_id"]
+            for section in FIXTURE["jurisdictions"].values()
+            for rule in section["rules"]
+        }
+        self.assertNotIn("irs.form4562-2026-draft", used_source_ids)
+
+    def test_2025_draft_instructions_remain_draft_and_are_distinct_from_final_page(self):
+        draft = FIXTURE["source_registry"]["irs.instructions-form4562-2025-draft"]
+        final = FIXTURE["source_registry"]["irs.instructions-form4562-2025-final"]
+        self.assertEqual(draft["status"], "DRAFT")
+        self.assertEqual(final["status"], "FINAL")
+        self.assertEqual(draft["source_revision_year"], 2025)
+        self.assertEqual(final["source_revision_year"], 2025)
+        self.assertEqual(draft["superseded_by"], final["source_id"])
 
     def test_japan_2026_acquisition_date_cutover_is_strict_and_non_overlapping(self):
         rules = FIXTURE["jurisdictions"]["JP-INDIVIDUAL-INCOME-TAX"]["rules"]
         before = next(x for x in rules if x["rule_id"].endswith("pre_cutover"))
         after = next(x for x in rules if x["rule_id"].endswith("post_cutover"))
         self.assertEqual(before["acquisition_date_through"], "2026-03-31")
+        self.assertEqual(before["effective_from"], "2006-04-01")
+        self.assertEqual(before["effective_through"], "2026-03-31")
         self.assertEqual(after["acquisition_date_from"], "2026-04-01")
+        self.assertEqual(after["effective_from"], "2026-04-01")
+        self.assertEqual(after["effective_through"], "2029-03-31")
+        self.assertEqual(before["status"], "FINAL")
+        self.assertEqual(after["status"], "FINAL")
         self.assertEqual(before["eligible_cost_max_exclusive_jpy"], 300_000)
         self.assertEqual(after["eligible_cost_max_exclusive_jpy"], 400_000)
         self.assertEqual(before["annual_aggregate_cap_jpy"], 3_000_000)
