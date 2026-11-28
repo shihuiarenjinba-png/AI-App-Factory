@@ -104,7 +104,17 @@ class App(tk.Tk):
         ttk.Button(f,text="Backup",command=self.backup).grid(row=13,column=1,sticky="ew",pady=4)
         f.columnconfigure(1,weight=1)
         r=ttk.Labelframe(p,text="Ledger",padding=10);p.add(r,weight=3)
-        ttk.Label(r,textvariable=self.summary,font=("Segoe UI",11,"bold")).pack(anchor="w")
+        self.ledger_frame=r
+        self.summary_label=ttk.Label(
+            r,textvariable=self.summary,font=("Segoe UI",11,"bold"),
+            wraplength=640,justify="left"
+        )
+        self.summary_label.pack(anchor="w",fill="x")
+        r.bind(
+            "<Configure>",
+            lambda event:self.summary_label.configure(wraplength=max(220,event.width-32)),
+            add="+"
+        )
         receipt_actions=ttk.Frame(r);receipt_actions.pack(fill="x",pady=(6,2))
         ttk.Button(receipt_actions,text="Add receipts / PDFs",command=self.add_receipts).pack(side="left",padx=(0,6))
         ttk.Button(receipt_actions,text="Review receipt queue",command=self.review_receipts).pack(side="left",padx=(0,6))
@@ -445,9 +455,10 @@ class App(tk.Tk):
             self.tree.insert("","end",iid=str(r["id"]),values=(r["txn_date"],r["kind"],f'USD {r["amount_cents"]/100:,.2f}',r["category"],r["payer_payee"],r["memo"],status))
         d=date.today();s=self.store.monthly(d.year,d.month);y=self.store.annual_summary(d.year)
         self.summary.set(
-            f"{d:%B %Y} bookkeeping net USD {s['net']/100:,.2f}  |  "
-            f"YTD income USD {y['income']/100:,.2f}  expenses USD {y['expense']/100:,.2f}  "
-            f"bookkeeping net USD {y['net']/100:,.2f} (not taxable income)"
+            f"{d:%B %Y} monthly bookkeeping net USD {s['net']/100:,.2f}\n"
+            f"YTD income USD {y['income']/100:,.2f} | "
+            f"expenses USD {y['expense']/100:,.2f} | "
+            f"net USD {y['net']/100:,.2f} (not taxable income)"
         )
 
     def tax_assets(self):
