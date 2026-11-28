@@ -69,6 +69,7 @@ class FactoryTransportTests(unittest.TestCase):
         self.request_id=f"app-demo-product-{self.source_sha[:12]}"
         self.approved={
             "reviewed":True,
+            "operator_verified":True,
             "source":"partner_center",
             "request_id":self.request_id,
             "product_type":"APP",
@@ -133,6 +134,9 @@ class FactoryTransportTests(unittest.TestCase):
         self.assertEqual(meta["status"],"QA_UNSIGNED")
         saved=self.root/"exports/factory-msix-handoff"
         self.assertEqual((saved/"package.msix").read_bytes(),self.package.read_bytes())
+        approved_bytes = self.identity_path.read_bytes()
+        self.assertEqual((saved/"approved-identity.json").read_bytes(), approved_bytes)
+        self.assertEqual(meta["approved_identity_file_sha"], self.git("hash-object", str(self.identity_path)))
         self.assertEqual(meta["package_sha256"],hashlib.sha256(self.package.read_bytes()).hexdigest())
         expected_exe_sha=hashlib.sha256(b"windows test executable").hexdigest()
         self.assertEqual(meta["executable_sha256"],expected_exe_sha)
@@ -156,7 +160,7 @@ class FactoryTransportTests(unittest.TestCase):
             "publisher":meta["identity"]["publisher"],
             "version":meta["identity"]["version"],
         }
-        validate_app_handoff(meta,self.approved,self.source_sha,"codex/handoff-fixture",actual)
+        validate_app_handoff(meta,self.approved,self.source_sha,"codex/handoff-fixture",actual,approved_identity_bytes=approved_bytes)
         self.assertEqual(set(meta["asset_sha256"]),{"StoreLogo.png","Square150.png","Square44.png"})
 
     def test_app_handoff_rejects_missing_or_mutated_windows_intake_fields(self):
@@ -169,6 +173,7 @@ class FactoryTransportTests(unittest.TestCase):
             "publisher":meta["identity"]["publisher"],
             "version":meta["identity"]["version"],
         }
+        approved_bytes = self.identity_path.read_bytes()
         mutations={
             "product_type":"GAME",
             "source_factory":"Other-Factory",
@@ -182,17 +187,63 @@ class FactoryTransportTests(unittest.TestCase):
             "display_name":"Other Product",
             "prebuilt_exe_sha256":"0"*64,
             "package_version_gate":"HOLD",
+            "approved_identity_file_sha":"0"*40,
         }
         for field,wrong in mutations.items():
             with self.subTest(field=field):
                 changed=dict(meta)
                 changed[field]=wrong
                 with self.assertRaisesRegex(ValueError,"APP handoff field missing or mismatched"):
-                    validate_app_handoff(changed,self.approved,self.source_sha,"codex/handoff-fixture",actual)
+                    validate_app_handoff(changed,self.approved,self.source_sha,"codex/handoff-fixture",actual,approved_identity_bytes=approved_bytes)
                 missing=dict(meta)
                 missing.pop(field)
                 with self.assertRaisesRegex(ValueError,"APP handoff field missing or mismatched"):
-                    validate_app_handoff(missing,self.approved,self.source_sha,"codex/handoff-fixture",actual)
+                    validate_app_handoff(missing,self.approved,self.source_sha,"codex/handoff-fixture",actual,approved_identity_bytes=approved_bytes)
+
+    def test_missing_modified_or_malformed_approved_identity_bundle_fails(self):
+        meta=self.create()
+        actual={
+            "package_sha256":meta["package_sha256"],
+            "package_bytes":meta["package_bytes"],
+            "executable_sha256":meta["prebuilt_exe_sha256"],
+            "name":meta["identity"]["name"],
+            "publisher":meta["identity"]["publisher"],
+            "version":meta["identity"]["version"],
+        }
+        approved_bytes=self.identity_path.read_bytes()
+        candidates=(None, approved_bytes+b" ", b"{not-json")
+        for candidate in candidates:
+            with self.subTest(candidate_type=type(candidate).__name__):
+                with self.assertRaisesRegex(ValueError,"APP approved Identity artifact"):
+                    validate_app_handoff(
+                        meta,self.approved,self.source_sha,"codex/handoff-fixture",actual,
+                        approved_identity_bytes=candidate,
+                    )
+
+    def test_operator_verified_missing_or_false_fails(self):
+        for value in ("missing", False):
+            with self.subTest(value=value):
+                if value == "missing":
+                    self.approved.pop("operator_verified", None)
+                else:
+                    self.approved["operator_verified"] = False
+                self.save_approved()
+                with self.assertRaisesRegex(ValueError,"operator_verified must be true"):
+                    self.create()
+                self.approved["operator_verified"] = True
+                self.save_approved()
+
+    def test_invalid_authoritative_version_fails(self):
+        self.approved["version"] = "1.0.0"
+        self.save_approved()
+        with self.assertRaisesRegex(ValueError,"Invalid authoritative Package Version"):
+            self.create()
+
+    def test_invalid_partner_center_evidence_fails(self):
+        self.approved["evidence_url"] = "https://partner.microsoft.com.evil.example/item"
+        self.save_approved()
+        with self.assertRaisesRegex(ValueError,"Invalid official Partner Center evidence URL"):
+            self.create()
 
     def test_source_branch_mismatch_fails(self):
         self.approved["source_branch"]="codex/another-branch"

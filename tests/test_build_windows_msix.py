@@ -87,6 +87,7 @@ class WindowsPackageContractTests(unittest.TestCase):
         self.identity = {
             "schema_version": "1.0",
             "reviewed": True,
+            "operator_verified": True,
             "source": "partner_center",
             "request_id": f"app-demo-product-{self.source_sha[:12]}",
             "product_type": "APP",
@@ -123,6 +124,45 @@ class WindowsPackageContractTests(unittest.TestCase):
     def test_missing_identity_holds(self):
         self.identity_path.unlink()
         with self.assertRaisesRegex(ValueError, "Identity return missing"):
+            verify_inputs(self.root, "demo-product")
+
+    def test_operator_verified_missing_or_false_is_rejected(self):
+        for value in ("missing", False):
+            with self.subTest(value=value):
+                candidate = dict(self.identity)
+                if value == "missing":
+                    candidate.pop("operator_verified", None)
+                else:
+                    candidate["operator_verified"] = False
+                self.write_identity(candidate)
+                with self.assertRaisesRegex(ValueError, "operator_verified must be true"):
+                    verify_inputs(self.root, "demo-product")
+
+    def test_wrong_partner_center_source_is_rejected(self):
+        self.write_identity(dict(self.identity, source="manual"))
+        with self.assertRaisesRegex(ValueError, "Partner Center Identity not verified"):
+            verify_inputs(self.root, "demo-product")
+
+    def test_request_id_mismatch_is_rejected(self):
+        self.write_identity(dict(self.identity, request_id="app-demo-product-000000000000"))
+        with self.assertRaisesRegex(ValueError, "request ID"):
+            verify_inputs(self.root, "demo-product")
+
+    def test_missing_store_id_is_rejected(self):
+        candidate = dict(self.identity)
+        candidate.pop("store_id")
+        self.write_identity(candidate)
+        with self.assertRaisesRegex(ValueError, "Store ID"):
+            verify_inputs(self.root, "demo-product")
+
+    def test_invalid_authoritative_version_is_rejected(self):
+        self.write_identity(dict(self.identity, version="1.0.0"))
+        with self.assertRaisesRegex(ValueError, "Invalid authoritative Package Version"):
+            verify_inputs(self.root, "demo-product")
+
+    def test_untrusted_partner_center_evidence_is_rejected(self):
+        self.write_identity(dict(self.identity, evidence_url="https://partner.microsoft.com.evil.example/item"))
+        with self.assertRaisesRegex(ValueError, "Invalid official Partner Center evidence URL"):
             verify_inputs(self.root, "demo-product")
 
     def test_stale_source_identity_is_rejected(self):

@@ -228,6 +228,8 @@ def verify_inputs(root: Path, slug: str) -> tuple[Path, dict]:
 
     if cfg.get("reviewed") is not True or cfg.get("source") != "partner_center":
         raise ValueError("Partner Center Identity not verified")
+    if cfg.get("operator_verified") is not True:
+        raise ValueError("official operator verification missing; operator_verified must be true")
     store_id = cfg.get("store_id")
     if not isinstance(store_id, str) or not STORE_ID.fullmatch(store_id):
         raise ValueError("Partner Center Store ID missing or invalid")
