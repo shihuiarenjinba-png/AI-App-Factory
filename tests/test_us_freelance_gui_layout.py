@@ -131,6 +131,21 @@ class FirstRunLayoutTests(unittest.TestCase):
                         self.skipTest("Windows runner has no mapped GUI desktop; physical GUI remains unverified")
                     self.assertLessEqual(app.winfo_width(), 1024)
                     self.assertLessEqual(app.winfo_height(), 720)
+                    summary = app.summary_label
+                    ledger = app.ledger_frame
+                    self.assertIn("\\n", app.summary.get())
+                    self.assertIn("monthly bookkeeping net", app.summary.get())
+                    self.assertIn("YTD income USD", app.summary.get())
+                    self.assertIn("(not taxable income)", app.summary.get())
+                    self.assertGreaterEqual(int(summary.cget("wraplength")), 220)
+                    self.assertLessEqual(int(summary.cget("wraplength")), ledger.winfo_width())
+                    self.assertGreater(summary.winfo_height(), 24,
+                                       "Monthly/YTD summary should occupy multiple visible lines")
+                    self.assertGreaterEqual(summary.winfo_rootx(), ledger.winfo_rootx())
+                    self.assertLessEqual(
+                        summary.winfo_rootx() + summary.winfo_width(),
+                        ledger.winfo_rootx() + ledger.winfo_width()
+                    )
                     buttons = {}
                     def visit(widget):
                         for child in widget.winfo_children():
