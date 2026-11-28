@@ -70,14 +70,17 @@ def _schema(conn: sqlite3.Connection) -> None:
 
 
 def _require_cash_book(conn: sqlite3.Connection) -> None:
-    row = conn.execute("SELECT value FROM meta WHERE key='accounting_method'").fetchone()
+    try:
+        row = conn.execute("SELECT value FROM meta WHERE key='accounting_method'").fetchone()
+    except sqlite3.DatabaseError as exc:
+        raise BankReviewError("Book accounting basis is missing or unreadable; REVIEW REQUIRED") from exc
     if row is None or row[0] != "cash":
-        raise BankReviewError("Statement matching is available only for cash-basis books; accrual requires separate payment tracking")
+        raise BankReviewError("Bank reconciliation is available only for a verified cash-basis book; REVIEW REQUIRED.")
 
 
 def match_transaction(conn: sqlite3.Connection, transaction_id: int, account: str, statement_date: str) -> None:
-    _schema(conn)
     _require_cash_book(conn)
+    _schema(conn)
     account, statement_date = _account(account), _day(statement_date)
     row = conn.execute("SELECT txn_date FROM transactions WHERE id=?", (transaction_id,)).fetchone()
     if row is None:
@@ -102,6 +105,7 @@ def match_transaction(conn: sqlite3.Connection, transaction_id: int, account: st
 
 
 def unmatch_transaction(conn: sqlite3.Connection, transaction_id: int) -> None:
+    _require_cash_book(conn)
     _schema(conn)
     with conn:
         result = conn.execute(
@@ -117,6 +121,7 @@ def unmatch_transaction(conn: sqlite3.Connection, transaction_id: int) -> None:
 
 
 def match_statuses(conn: sqlite3.Connection) -> dict[int, str]:
+    _require_cash_book(conn)
     _schema(conn)
     return {int(row[0]): row[1] for row in conn.execute(
         "SELECT transaction_id,status FROM bank_matches"
@@ -127,8 +132,8 @@ def statement_preview(
     conn: sqlite3.Connection, account: str, statement_date: str,
     opening: Any, closing: Any,
 ) -> dict:
-    _schema(conn)
     _require_cash_book(conn)
+    _schema(conn)
     account, statement_date = _account(account), _day(statement_date)
     opening_cents, closing_cents = _cents(opening), _cents(closing)
     if conn.execute(
@@ -226,8 +231,8 @@ def cancel_statement(conn: sqlite3.Connection, account: str, statement_date: str
     snapshot is deliberately blocked rather than guessed.
     """
     try:
-        _schema(conn)
         _require_cash_book(conn)
+        _schema(conn)
     except sqlite3.DatabaseError as exc:
         raise BankReviewError("Bank database is unavailable or damaged; no changes saved") from exc
     account, statement_date = _account(account), _day(statement_date)
