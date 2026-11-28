@@ -99,6 +99,7 @@ class PinnedExeMsixTests(unittest.TestCase):
             "verified_source_sha": self.source_sha,
             "expected_head_sha": self.source_sha,
             "store_id": "9PTEST123",
+            "display_name": "Example Tool",
             "name": "Example.Company.App",
             "publisher": "CN=TEST",
             "version": "1.0.0.0",

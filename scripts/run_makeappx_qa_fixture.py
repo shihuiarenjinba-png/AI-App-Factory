@@ -91,6 +91,7 @@ def run_fixture(output_dir: Path) -> dict:
             check=True,
             capture_output=True,
         )
+        git(root, "branch", "-M", "codex/qa-fixture")
         source_sha = git(root, "rev-parse", "HEAD")
 
         # Disposable untracked operator-return fixture: not a product Identity,
