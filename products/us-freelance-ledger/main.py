@@ -4,7 +4,7 @@ import sys
 from datetime import date
 from pathlib import Path
 from tkinter import filedialog,messagebox,simpledialog,ttk
-from core import CATEGORIES,DOCUMENT_TYPES,METHODS,LedgerError,Store,suggest_category,review_requirements
+from core import CATEGORIES,DOCUMENT_TYPES,LedgerError,Store,suggest_category,review_requirements
 from tax_assets import manual_sales_tax,straight_line_book_schedule,custom_tax_depreciation_schedule,require_tax_profile
 from receipt_queue import enqueue_receipts, list_receipts, link_receipt
 from bank_reconcile import BankReviewError, match_transaction, unmatch_transaction, match_statuses, statement_preview, finalize_statement, cancel_statement
@@ -29,6 +29,20 @@ TAX_REVIEW_TEXT = (
 def confirm_us_tax_review(parent, askyesno=messagebox.askyesno):
     """Require explicit confirmation before any US tax calculator is opened."""
     return askyesno(TAX_REVIEW_TITLE, TAX_REVIEW_TEXT, parent=parent) is True
+
+
+def open_store_or_hold(parent):
+    """Show a visible hold and exit rather than treating an old book as cash."""
+    try:
+        return Store()
+    except LedgerError as exc:
+        messagebox.showerror(
+            "REVIEW REQUIRED — book not opened",
+            f"{exc}\n\nNo migration, conversion, or write was performed.",
+            parent=parent,
+        )
+        parent.destroy()
+        raise SystemExit(2) from exc
 
 
 def _work_area(root):
@@ -74,26 +88,25 @@ class App(tk.Tk):
         super().__init__();self.title("Freelance Ledger US")
         geometry, min_width, min_height = _window_bounds(_work_area(self))
         self.geometry(geometry);self.minsize(min_width, min_height)
-        self.store=Store();self.protocol("WM_DELETE_WINDOW",self.close)
-        self.v={k:tk.StringVar() for k in ["date","kind","amount","category","party","doctype","docpath","memo","method"]}
-        self.v["date"].set(date.today().isoformat());self.v["kind"].set("income");self.v["category"].set(CATEGORIES[0]);self.v["doctype"].set(DOCUMENT_TYPES[0]);self.v["method"].set(self.store.accounting_method)
+        self.store=open_store_or_hold(self);self.protocol("WM_DELETE_WINDOW",self.close)
+        self.v={k:tk.StringVar() for k in ["date","kind","amount","category","party","doctype","docpath","memo"]}
+        self.v["date"].set(date.today().isoformat());self.v["kind"].set("income");self.v["category"].set(CATEGORIES[0]);self.v["doctype"].set(DOCUMENT_TYPES[0])
         self.summary=tk.StringVar();self.receipt_summary=tk.StringVar();self.build();self.refresh();self.refresh_receipts()
 
     def build(self):
         ttk.Label(self,text="Freelance Ledger US",font=("Segoe UI",18,"bold")).pack(anchor="w",padx=14,pady=(14,2))
-        ttk.Label(self,text="United States only · USD · local-only. Bookkeeping support only; federal special rules require review and state/local rules are not automated.").pack(anchor="w",padx=14)
+        ttk.Label(self,text="United States only · USD · local-only · CASH-BASIS BOOKKEEPING ONLY. Enter the date cash was received or paid. No accrual, A/R or A/P accounting; tax decisions remain manual and review-required.").pack(anchor="w",padx=14)
         p=ttk.Panedwindow(self,orient="horizontal");p.pack(fill="both",expand=True,padx=14,pady=10)
         f=ttk.Labelframe(p,text="Transaction",padding=10);p.add(f,weight=1)
-        ttk.Label(f,text="Accounting method").grid(row=0,column=0,sticky="w")
-        m=ttk.Combobox(f,textvariable=self.v["method"],values=METHODS,state="readonly")
-        m.grid(row=0,column=1,sticky="ew",pady=3);m.bind("<<ComboboxSelected>>",lambda _e:self.change_method())
+        ttk.Label(f,text="Accounting basis").grid(row=0,column=0,sticky="w")
+        ttk.Label(f,text="Cash basis only").grid(row=0,column=1,sticky="w",pady=3)
         ttk.Label(f,text="Type").grid(row=1,column=0,sticky="w")
         ttk.Combobox(f,textvariable=self.v["kind"],values=["income","expense"],state="readonly").grid(row=1,column=1,sticky="ew",pady=3)
         ttk.Label(f,text="Category").grid(row=2,column=0,sticky="w")
         ttk.Combobox(f,textvariable=self.v["category"],values=CATEGORIES,state="readonly").grid(row=2,column=1,sticky="ew",pady=3)
         ttk.Label(f,text="Supporting document").grid(row=3,column=0,sticky="w")
         ttk.Combobox(f,textvariable=self.v["doctype"],values=DOCUMENT_TYPES,state="readonly").grid(row=3,column=1,sticky="ew",pady=3)
-        for i,(lab,key) in enumerate([("Date","date"),("Amount (USD)","amount"),("Payer / payee","party"),("Memo / business purpose","memo"),("Document reference","docpath")],start=4):
+        for i,(lab,key) in enumerate([("Cash received / paid date","date"),("Amount (USD)","amount"),("Payer / payee","party"),("Memo / business purpose","memo"),("Document reference","docpath")],start=4):
             ttk.Label(f,text=lab).grid(row=i,column=0,sticky="w")
             ttk.Entry(f,textvariable=self.v[key]).grid(row=i,column=1,sticky="ew",pady=3)
         ttk.Button(f,text="Browse supporting file",command=self.pick).grid(row=9,column=0,columnspan=2,sticky="ew",pady=4)
@@ -394,17 +407,6 @@ class App(tk.Tk):
             "Compare with your actual bank statement. Not bank or tax certification."
         )
 
-    def change_method(self):
-        if not messagebox.askyesno(
-            "Accounting method",
-            "Cash/accrual is a federal accounting-method issue, not merely a display preference. "
-            "Changing an established method may require IRS procedures such as Form 3115. "
-            "Use the method appropriate for your records and professional advice. Continue?"
-        ):
-            self.v["method"].set(self.store.accounting_method);return
-        try:self.store.set_accounting_method(self.v["method"].get())
-        except LedgerError as e:self.v["method"].set(self.store.accounting_method);messagebox.showwarning("Accounting method",str(e))
-
     def pick(self):
         x=filedialog.askopenfilename(title="Select supporting document")
         if x:self.v["docpath"].set(x)
@@ -455,8 +457,8 @@ class App(tk.Tk):
             self.tree.insert("","end",iid=str(r["id"]),values=(r["txn_date"],r["kind"],f'USD {r["amount_cents"]/100:,.2f}',r["category"],r["payer_payee"],r["memo"],status))
         d=date.today();s=self.store.monthly(d.year,d.month);y=self.store.annual_summary(d.year)
         self.summary.set(
-            f"{d:%B %Y} monthly bookkeeping net USD {s['net']/100:,.2f}\n"
-            f"YTD income USD {y['income']/100:,.2f} | "
+            f"Cash-basis bookkeeping — {d:%B %Y} monthly net USD {s['net']/100:,.2f}\n"
+            f"Cash-basis YTD income USD {y['income']/100:,.2f} | "
             f"expenses USD {y['expense']/100:,.2f} | "
             f"net USD {y['net']/100:,.2f} (not taxable income)"
         )
