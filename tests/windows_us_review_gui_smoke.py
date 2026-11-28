@@ -62,10 +62,20 @@ def main():
                 "widget_width_px": button_width,
                 "fully_visible": button_text_width + 24 <= button_width,
             }
-            with patch.object(us_main, "confirm_us_tax_review", return_value=False) as confirm, patch.object(simpledialog, "askstring") as ask:
+            with patch.object(us_main, "confirm_us_tax_review", return_value=False) as confirm, \
+                 patch.object(simpledialog, "askstring") as ask, \
+                 patch.object(messagebox, "showinfo") as decline_info:
                 buttons[0].invoke()
                 assert confirm.call_count == 1 and ask.call_count == 0
-                receipt["scenarios"].append({"case": "decline", "result": "no_calculator_opened"})
+                decline_info.assert_called_once()
+                decline_title, decline_body = decline_info.call_args.args[:2]
+                assert decline_title == "Tax review cancelled"
+                assert "No calculation was opened" in decline_body
+                assert "Your ledger was not changed" in decline_body
+                receipt["scenarios"].append({
+                    "case": "decline", "title": decline_title,
+                    "body": decline_body, "result": "no_calculation_opened_no_ledger_change"
+                })
             with patch.object(us_main, "confirm_us_tax_review", return_value=True) as confirm, patch.object(simpledialog, "askstring", side_effect=["sales tax", "California"]), patch.object(simpledialog, "askfloat", side_effect=[100.0, 7.5]), patch.object(messagebox, "showinfo") as info:
                 buttons[0].invoke()
                 assert confirm.call_count == 1 and info.call_count == 1
