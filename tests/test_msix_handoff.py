@@ -49,6 +49,7 @@ class FactoryTransportTests(unittest.TestCase):
         (self.root/"factory").mkdir()
         (self.root/"factory/config.json").write_text(json.dumps({"kind":self.kind}))
         self.prod=self.root/"products/demo-product"
+        self.identity_path=self.prod/"store/approved-identity.json"
         assets=self.prod/"store/assets"
         assets.mkdir(parents=True)
         (self.prod/"manifest.json").write_text(
@@ -99,7 +100,7 @@ class FactoryTransportTests(unittest.TestCase):
         ).stdout.strip()
 
     def save_approved(self):
-        (self.prod/"store/approved-identity.json").write_text(
+        self.identity_path.write_text(
             json.dumps(self.approved),encoding="utf-8"
         )
 
@@ -193,7 +194,9 @@ class FactoryTransportTests(unittest.TestCase):
             with self.subTest(field=field):
                 changed=dict(meta)
                 changed[field]=wrong
-                with self.assertRaisesRegex(ValueError,"APP handoff field missing or mismatched"):
+                expected_error = ("APP approved Identity artifact" if field == "approved_identity_file_sha"
+                                  else "APP handoff field missing or mismatched")
+                with self.assertRaisesRegex(ValueError,expected_error):
                     validate_app_handoff(changed,self.approved,self.source_sha,"codex/handoff-fixture",actual,approved_identity_bytes=approved_bytes)
                 missing=dict(meta)
                 missing.pop(field)
