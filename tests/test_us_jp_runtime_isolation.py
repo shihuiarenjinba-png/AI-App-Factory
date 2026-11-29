@@ -33,9 +33,19 @@ class USJPRuntimeIsolationTests(unittest.TestCase):
             jp = base / "JPFreelanceLedger"
             jp.mkdir()
             jp_db = jp / "books.sqlite3"
-            with sqlite3.connect(jp_db) as connection:
+
+            # sqlite3.Connection's context manager commits/rolls back but does
+            # not close the handle. Explicitly close it before reading or
+            # deleting the sentinel DB; Windows correctly locks open SQLite
+            # files and the previous test leaked this handle until GC.
+            connection = sqlite3.connect(jp_db)
+            try:
                 connection.execute("CREATE TABLE sentinel (value TEXT NOT NULL)")
                 connection.execute("INSERT INTO sentinel VALUES ('JP-KEEP')")
+                connection.commit()
+            finally:
+                connection.close()
+
             before = jp_db.read_bytes()
             with patch.dict(os.environ, {"APPDATA": str(base)}):
                 store = core.Store()
