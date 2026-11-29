@@ -74,6 +74,15 @@ class MsixExportTriggerTests(unittest.TestCase):
     def test_build_never_fabricates_store_identity(self):
         self.assertIn('approved-identity.json', SELECTOR)
         self.assertIn('do not invent Store IDs', SELECTOR)
+    def test_external_approved_identity_is_materialized_outside_source_tree(self):
+        self.assertIn("APPROVED_IDENTITY_JSON_B64", SELECTOR)
+        self.assertIn("external approved-identity.json input missing", SELECTOR)
+        self.assertNotIn('Path("products") / slug / "store" / "approved-identity.json"', SELECTOR)
+        self.assertIn("APPROVED_IDENTITY_JSON_B64", WORKFLOW)
+        self.assertIn("RUNNER_TEMP", WORKFLOW)
+        self.assertIn("APPROVED_IDENTITY_FILE=$path", WORKFLOW)
+        self.assertIn("--approved-identity-file", WORKFLOW)
+
     def test_windows_runner_and_binary_provenance(self):
         self.assertIn('runs-on: windows-latest',WORKFLOW)
         self.assertIn('tools/build_windows_msix.py',WORKFLOW)

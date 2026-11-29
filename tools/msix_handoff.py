@@ -10,7 +10,13 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools.build_windows_msix import source_branch, source_head, verify_assets, verify_inputs
+from tools.build_windows_msix import (
+    parse_approved_identity_bytes as parse_identity_bytes,
+    source_branch,
+    source_head,
+    verify_assets,
+    verify_inputs,
+)
 import xml.etree.ElementTree as ET
 import zipfile
 
@@ -31,15 +37,10 @@ def git_blob_sha(data: bytes) -> str:
 
 
 def parse_approved_identity_bytes(data: bytes) -> dict:
-    if not isinstance(data, bytes) or not data:
-        fail("APP approved Identity artifact bytes missing")
     try:
-        value = json.loads(data.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
-        fail("APP approved Identity artifact is malformed")
-    if not isinstance(value, dict):
-        fail("APP approved Identity artifact is malformed")
-    return value
+        return parse_identity_bytes(data)
+    except ValueError as error:
+        fail("APP approved Identity artifact is malformed: " + str(error))
 
 def msix_data(path:Path)->dict:
     if path.is_symlink() or not path.is_file() or not 0 < path.stat().st_size <= 300*1024*1024:
@@ -165,7 +166,14 @@ def validate_app_handoff(
         r"[0-9a-f]{64}", data["prebuilt_exe_sha256"]
     ):
         fail("APP handoff executable SHA-256 is invalid")
-def create_handoff(repo_root: Path, slug: str, package: Path, output: Path, source_sha: str) -> dict:
+def create_handoff(
+    repo_root: Path,
+    slug: str,
+    package: Path,
+    output: Path,
+    source_sha: str,
+    approved_identity_file: Path | str | None = None,
+) -> dict:
     if not isinstance(slug, str) or not SLUG.fullmatch(slug):
         fail("invalid product slug")
     if not SHA40.fullmatch(str(source_sha)):
@@ -204,18 +212,13 @@ def create_handoff(repo_root: Path, slug: str, package: Path, output: Path, sour
     expected_assets = None
     approved_identity_bytes = None
     if kind == "app":
-        identity_path = repo_root / "products" / slug / "store" / "approved-identity.json"
-        if identity_path.is_symlink() or not identity_path.is_file():
-            fail("Identity missing: approved Identity return missing; do not invent")
-        approved_identity_bytes = identity_path.read_bytes()
-        approved_snapshot = parse_approved_identity_bytes(approved_identity_bytes)
         try:
-            product, approved = verify_inputs(repo_root, slug)
+            product, approved, approved_identity_bytes = verify_inputs(
+                repo_root, slug, approved_identity_file
+            )
             expected_assets = verify_assets(product)
         except (ValueError, OSError, KeyError) as error:
             fail(str(error)[:200])
-        if approved_snapshot != approved:
-            fail("approved Identity changed during validation")
     else:
         approved_path = repo_root / "products" / slug / "store/approved-identity.json"
         if approved_path.is_symlink() or not approved_path.is_file():
@@ -313,12 +316,13 @@ def main(argv=None):
     parser.add_argument("--msix",required=True,type=Path)
     parser.add_argument("--output",required=True,type=Path)
     parser.add_argument("--repository-root",type=Path,default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--approved-identity-file",type=Path)
     args=parser.parse_args(argv)
     try:
         head=subprocess.check_output(["git","rev-parse","HEAD"],
             cwd=args.repository_root,encoding="utf-8",timeout=8).strip()
         print(json.dumps(create_handoff(args.repository_root,args.slug,args.msix,
-            args.output,head),ensure_ascii=False))
+            args.output,head,args.approved_identity_file),ensure_ascii=False))
         return 0
     except (OSError,ValueError,subprocess.CalledProcessError,subprocess.TimeoutExpired,KeyError) as exc:
         print("HOLD:",type(exc).__name__,str(exc)[:160],file=sys.stderr)

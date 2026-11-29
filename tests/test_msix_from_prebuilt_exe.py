@@ -36,7 +36,9 @@ class PinnedExeMsixTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        self.temp_root = Path(self.temp.name)
+        self.root = self.temp_root / "repo"
+        self.root.mkdir()
         self.slug = "example-tool"
         self.branch = "codex/app-qa-fixture"
         self.git("init", "-q", "-b", self.branch)
@@ -67,8 +69,14 @@ class PinnedExeMsixTests(unittest.TestCase):
             ("Square44.png", (44, 44)),
         ):
             (assets / name).write_bytes(png_bytes(*dimensions))
+        self.tracked_identity_path = store / "approved-identity.json"
+        self.tracked_identity_path.write_text(
+            json.dumps({"source_sha": "0" * 40, "request_id": "historical-stale-return"}),
+            encoding="utf-8",
+        )
 
-        # The immutable source commit includes app code and Store PNG bytes.
+        # The immutable source commit includes app code, Store PNG bytes, and
+        # a historical stale Identity record. The current operator return stays external.
         # The operator Identity return is added only after this commit and stays untracked.
         self.git("add", ".")
         self.git("commit", "-qm", "committed pre-Identity source and Store assets")
@@ -86,6 +94,8 @@ class PinnedExeMsixTests(unittest.TestCase):
                 request_id=self.request_id,
             )
 
+        self.identity_path = self.temp_root / "operator" / "approved-identity.json"
+        self.identity_path.parent.mkdir(parents=True)
         self.identity = {
             "schema_version": "1.0",
             "reviewed": True,
@@ -108,9 +118,7 @@ class PinnedExeMsixTests(unittest.TestCase):
             "evidence_url": "https://partner.microsoft.com/dashboard/products/demo",
             "package_version_gate": "APPROVED",
         }
-        (store / "approved-identity.json").write_text(
-            json.dumps(self.identity), encoding="utf-8"
-        )
+        self.identity_path.write_text(json.dumps(self.identity), encoding="utf-8")
         self.output = self.root / "exports" / "msix"
 
     def git(self, *args):
@@ -150,6 +158,7 @@ class PinnedExeMsixTests(unittest.TestCase):
                 self.source_sha,
                 self.branch,
                 self.request_id,
+                self.identity_path,
             )
 
     def test_prebuilt_exe_is_used_byte_for_byte_in_msix(self):
@@ -173,6 +182,9 @@ class PinnedExeMsixTests(unittest.TestCase):
         )
         self.assertEqual(result["status"], "QA_UNSIGNED")
         self.assertFalse(result["store_submitted"])
+        self.assertNotEqual(
+            self.identity_path.read_bytes(), self.tracked_identity_path.read_bytes()
+        )
         with self.assertRaisesRegex(ValueError, "overwrite"):
             self.build()
 
@@ -224,9 +236,9 @@ class PinnedExeMsixTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "stale approved Identity"):
             self.build()
 
-    def test_missing_official_identity_blocks_package(self):
-        (self.product / "store/approved-identity.json").unlink()
-        with self.assertRaisesRegex(ValueError, "Identity missing"):
+    def test_missing_external_identity_blocks_package(self):
+        self.identity_path.unlink()
+        with self.assertRaisesRegex(ValueError, "external approved Identity file is missing"):
             self.build()
 
     def test_missing_request_id_in_receipt_blocks_package(self):
@@ -255,6 +267,7 @@ class PinnedExeMsixTests(unittest.TestCase):
                     self.source_sha,
                     self.branch,
                     self.request_id,
+                    self.identity_path,
                 )
         self.assertFalse(self.output.exists())
 

@@ -1,17 +1,19 @@
 """Windows-only gated PyInstaller -> MakeAppx MSIX candidate builder.
 
 The immutable product source is identified by its Git HEAD. The approved Identity
-return is an operator-provided, untracked file placed at
-products/<slug>/store/approved-identity.json after that source commit. It must
-bind to the exact HEAD and deterministic request ID. The builder never creates
-Identity, guesses Version, signs, submits, or publishes.
+return is supplied as an explicit operator-provided file outside the repository
+worktree; historical tracked Identity data is never used as the current return.
+Its exact bytes must bind to the current HEAD, branch, and deterministic request
+ID. The builder never creates Identity, guesses Version, signs, submits, or publishes.
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
+import stat
 import re
 import shutil
 import struct
@@ -41,6 +43,7 @@ NS = "http://schemas.microsoft.com/appx/manifest/foundation/windows10"
 UAP = "http://schemas.microsoft.com/appx/manifest/uap/windows10"
 RESCAP = "http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
 IDENTITY_FILE = "approved-identity.json"
+MAX_APPROVED_IDENTITY_BYTES = 64 * 1024
 
 
 def _git(root: Path, *args: str) -> str:
@@ -96,21 +99,104 @@ def identity_is_tracked(root: Path, slug: str) -> bool:
     return result.returncode == 0
 
 
+def _unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate approved Identity JSON key")
+        result[key] = value
+    return result
+
+
+def parse_approved_identity_bytes(data: bytes) -> dict:
+    if not isinstance(data, bytes) or not data or len(data) > MAX_APPROVED_IDENTITY_BYTES:
+        raise ValueError("approved Identity file is missing or oversized")
+    try:
+        value = json.loads(data.decode("utf-8"), object_pairs_hook=_unique_json_object)
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
+        raise ValueError("approved Identity JSON is malformed or has duplicate keys") from error
+    if not isinstance(value, dict):
+        raise ValueError("approved Identity JSON root must be an object")
+    return value
+
+
+def load_external_approved_identity(
+    root: Path, approved_identity_file: Path | str | None
+) -> tuple[dict, bytes]:
+    if approved_identity_file is None:
+        raise ValueError("external approved Identity file is required; do not use tracked source data")
+    raw_path = os.fspath(approved_identity_file)
+    candidate = Path(raw_path)
+    if not candidate.is_absolute():
+        raise ValueError("external approved Identity path must be absolute")
+    if any(part == ".." for part in candidate.parts):
+        raise ValueError("external approved Identity path traversal is forbidden")
+
+    current = Path(candidate.anchor)
+    parts = candidate.parts[1:]
+    for index, part in enumerate(parts):
+        current = current / part
+        try:
+            info = current.lstat()
+        except FileNotFoundError as error:
+            raise ValueError("external approved Identity file is missing") from error
+        if stat.S_ISLNK(info.st_mode) or getattr(current, "is_junction", lambda: False)():
+            raise ValueError("external approved Identity path contains a symlink or junction")
+        final = index == len(parts) - 1
+        if final:
+            if not stat.S_ISREG(info.st_mode):
+                raise ValueError("external approved Identity path must be a regular file")
+        elif not stat.S_ISDIR(info.st_mode):
+            raise ValueError("external approved Identity path component is not a directory")
+
+    root_real = Path(root).resolve(strict=True)
+    resolved = candidate.resolve(strict=True)
+    try:
+        resolved.relative_to(root_real)
+    except ValueError:
+        pass
+    else:
+        raise ValueError("external approved Identity file must be outside the repository worktree")
+
+    before = candidate.lstat()
+    if before.st_size <= 0 or before.st_size > MAX_APPROVED_IDENTITY_BYTES:
+        raise ValueError("external approved Identity file is empty or oversized")
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(str(candidate), flags)
+    try:
+        opened = os.fstat(descriptor)
+        if not stat.S_ISREG(opened.st_mode) or opened.st_size != before.st_size:
+            raise ValueError("external approved Identity file changed or is not regular")
+        with os.fdopen(descriptor, "rb", closefd=False) as stream:
+            data = stream.read(MAX_APPROVED_IDENTITY_BYTES + 1)
+        after = candidate.lstat()
+        after_resolved = candidate.resolve(strict=True)
+        if (
+            stat.S_ISLNK(after.st_mode)
+            or getattr(candidate, "is_junction", lambda: False)()
+            or after_resolved != resolved
+        ):
+            raise ValueError("external approved Identity path changed to a symlink or junction")
+        before_identity = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns)
+        after_identity = (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns)
+        if before_identity != after_identity:
+            raise ValueError("external approved Identity file changed while being read")
+    finally:
+        os.close(descriptor)
+
+    if len(data) != opened.st_size or len(data) > MAX_APPROVED_IDENTITY_BYTES:
+        raise ValueError("external approved Identity file is truncated or oversized")
+    return parse_approved_identity_bytes(data), data
+
+
 def _assert_immutable_product_source(root: Path, slug: str) -> None:
-    relative = f"products/{slug}/store/{IDENTITY_FILE}"
-    if identity_is_tracked(root, slug):
-        raise ValueError(
-            "approved Identity return is tracked in the source commit; "
-            "keep the operator return external to the immutable source"
-        )
     changed = _git(root, "diff", "--name-only", "HEAD", "--", f"products/{slug}").splitlines()
     if changed:
         raise ValueError("product source differs from committed HEAD")
     untracked = _git(
         root, "ls-files", "--others", "--exclude-standard", "--", f"products/{slug}"
     ).splitlines()
-    unexpected = [item for item in untracked if item.replace("\\", "/") != relative]
-    if unexpected:
+    if untracked:
         raise ValueError("untracked product source files are not allowed")
 
 
@@ -177,7 +263,9 @@ def verify_assets(product: Path) -> dict[str, str]:
     return result
 
 
-def verify_inputs(root: Path, slug: str) -> tuple[Path, dict]:
+def verify_inputs(
+    root: Path, slug: str, approved_identity_file: Path | str | None = None
+) -> tuple[Path, dict, bytes]:
     root = Path(root).resolve(strict=True)
     if not isinstance(slug, str) or not SLUG.fullmatch(slug):
         raise ValueError("unsafe product slug")
@@ -204,10 +292,8 @@ def verify_inputs(root: Path, slug: str) -> tuple[Path, dict]:
     ):
         raise ValueError("product manifest not approved for executable build")
 
-    approved = identity_path_for(product)
-    if approved.is_symlink() or not approved.is_file():
-        raise ValueError("Identity missing: approved Identity return missing; do not invent")
-    cfg = json.loads(approved.read_text(encoding="utf-8"))
+    _assert_immutable_product_source(root, slug)
+    cfg, identity_bytes = load_external_approved_identity(root, approved_identity_file)
 
     source_fields = ("source_sha", "verified_source_sha", "expected_head_sha")
     if any(cfg.get(field) != source_sha for field in source_fields):
@@ -223,8 +309,6 @@ def verify_inputs(root: Path, slug: str) -> tuple[Path, dict]:
         or cfg.get("source_repository") != REPOSITORY
     ):
         raise ValueError("approved Identity belongs to a different Factory source")
-
-    _assert_immutable_product_source(root, slug)
 
     if cfg.get("reviewed") is not True or cfg.get("source") != "partner_center":
         raise ValueError("Partner Center Identity not verified")
@@ -289,7 +373,7 @@ def verify_inputs(root: Path, slug: str) -> tuple[Path, dict]:
     if (product / "main.py").is_symlink() or not (product / "main.py").is_file():
         raise ValueError("main.py absent or linked")
     verify_assets(product)
-    return product, cfg
+    return product, cfg, identity_bytes
 
 
 def appx_manifest(identity: dict, executable: str) -> bytes:
@@ -439,12 +523,14 @@ def verify_msix(package: Path, identity: dict, staged: dict) -> None:
             raise ValueError("MSIX AppxManifest Identity does not match approved return")
 
 
-def build(repo_root: Path, slug: str, out: Path) -> Path:
+def build(
+    repo_root: Path, slug: str, out: Path, approved_identity_file: Path | str | None = None
+) -> Path:
     if sys.platform != "win32":
         raise ValueError("Windows runner required")
     repo_root = Path(repo_root).resolve(strict=True)
     source_sha = source_head(repo_root)
-    product, identity = verify_inputs(repo_root, slug)
+    product, identity, _identity_bytes = verify_inputs(repo_root, slug, approved_identity_file)
     out = Path(out)
     if out.exists() and (out.is_symlink() or any(out.iterdir())):
         raise ValueError("refusing to overwrite existing output")
@@ -514,9 +600,10 @@ def main(argv=None) -> int:
     parser.add_argument("--slug", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--approved-identity-file", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
-        product = build(args.root, args.slug, args.output)
+        product = build(args.root, args.slug, args.output, args.approved_identity_file)
         print(product)
         return 0
     except (
