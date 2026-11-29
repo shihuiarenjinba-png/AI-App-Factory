@@ -13,6 +13,10 @@ import time
 import traceback
 
 from pywinauto import Desktop, keyboard
+ROOT = Path(__file__).resolve().parents[3]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from tools.file_integrity_csv_contract import assert_utf8_bom
 
 exe = Path(sys.argv[1]).resolve()
 out = Path(sys.argv[2]).resolve()
@@ -371,6 +375,8 @@ try:
                 except Exception:
                     pass
             assert csv_path.exists(), f"{label}: GUI did not write CSV"
+            raw_csv = csv_path.read_bytes()
+            assert_utf8_bom(raw_csv)
             with csv_path.open(encoding="utf-8-sig", newline="") as stream:
                 rows = list(csv.DictReader(stream))
             assert len(rows) == 1, f"{label}: expected exactly one CSV row, got {rows!r}"
@@ -379,7 +385,7 @@ try:
                 f"{label}: expected {expected}, got {rows[0]['status']}")
             receipt["steps"].append(f"{label}:{expected}:gui_csv_verified")
             receipt.setdefault("csv_evidence", {})[label] = rows[0]
-            (out / f"{label}.csv").write_bytes(csv_path.read_bytes())
+            (out / f"{label}.csv").write_bytes(raw_csv)
 
         open_baseline()
         receipt["steps"].append("native_snapshot_opened")
