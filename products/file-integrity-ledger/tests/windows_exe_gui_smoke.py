@@ -27,6 +27,14 @@ receipt = {
     "steps": [],
     "result": "FAIL",
 }
+def escaped_keyboard_path(path):
+    """Escape pywinauto key tokens while preserving the exact filesystem path."""
+    value = str(path)
+    for token in ("~", "+", "^", "%", "{", "}"):
+        value = value.replace(token, "\\" + token)
+    return value
+
+
 proc = None
 try:
     proc = subprocess.Popen([str(exe)], cwd=str(exe.parent))
@@ -55,7 +63,9 @@ try:
     receipt["steps"].append("native_exe_first_use_visible_and_screenshot_saved")
 
     # Exercise native GUI against disposable fixtures only, never real user files.
-    with tempfile.TemporaryDirectory(prefix="integrity-native-e2e-") as folder:
+    # Keep native dialog paths out of the RUNNER~1 profile path; pywinauto treats "~" as a key token.
+    temp_root = os.environ.get("RUNNER_TEMP") or str(exe.parent)
+    with tempfile.TemporaryDirectory(prefix="integrity-native-e2e-", dir=temp_root) as folder:
         work = Path(folder)
         target = work / "fixture.txt"
         target.write_bytes(b"integrity-original\\n")
@@ -121,7 +131,7 @@ try:
                 else:
                     picker.set_focus()
                     keyboard.send_keys("%n")
-                    keyboard.send_keys(str(baseline_path), with_spaces=True, vk_packet=True)
+                    keyboard.send_keys(escaped_keyboard_path(baseline_path), with_spaces=True, vk_packet=True)
                     keyboard.send_keys("{ENTER}")
             # Re-enumerate live dialogs instead of trusting a cached UIAWrapper.
             # A destroyed picker can retain stale element visibility in UIA.
@@ -323,7 +333,7 @@ try:
                 else:
                     export_picker.set_focus()
                     keyboard.send_keys("%n")
-                    keyboard.send_keys(str(csv_path), with_spaces=True, vk_packet=True)
+                    keyboard.send_keys(escaped_keyboard_path(csv_path), with_spaces=True, vk_packet=True)
                     keyboard.send_keys("{ENTER}")
             # A native Save As dialog may accept Enter as filename completion
             # rather than Save. Explicitly activate Save when still open.
