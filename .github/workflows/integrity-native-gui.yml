@@ -3,6 +3,7 @@ name: File Integrity native Windows EXE GUI evidence
 on:
   pull_request:
     paths:
+      - 'tests/test_file_integrity_window_bounds.py'
       - 'products/file-integrity-ledger/main.py'
       - 'products/file-integrity-ledger/tests/windows_exe_gui_smoke.py'
       - '.github/workflows/integrity-native-gui.yml'
