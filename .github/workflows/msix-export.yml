@@ -3,8 +3,8 @@ on:
   push:
     branches:
       # Approved Identity can be returned to any isolated codex work branch.
-      # Never build on main/release directly; the package gate still requires
-      # products/<slug>/store/approved-identity.json.
+      # Never build on main/release directly; the official operator Identity
+      # arrives through an external base64 secret and is materialized under RUNNER_TEMP.
       - "codex/**"
     paths:
       - "products/**"
@@ -41,7 +41,29 @@ jobs:
         env:
           EXPLICIT_SLUG: ${{ inputs.slug }}
           PUSH_BEFORE: ${{ github.event.before }}
+          APPROVED_IDENTITY_JSON_B64: ${{ secrets.APPROVED_IDENTITY_JSON_B64 }}
         run: python tools/msix_push_product.py
+      - name: Materialize external approved Identity outside checkout
+        if: steps.pick.outputs.ready == 'true'
+        shell: pwsh
+        env:
+          APPROVED_IDENTITY_JSON_B64: ${{ secrets.APPROVED_IDENTITY_JSON_B64 }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:APPROVED_IDENTITY_JSON_B64)) {
+            throw "External approved Identity secret is missing; HOLD"
+          }
+          try {
+            $bytes = [Convert]::FromBase64String($env:APPROVED_IDENTITY_JSON_B64)
+          } catch {
+            throw "External approved Identity secret is not valid base64; HOLD"
+          }
+          if ($bytes.Length -eq 0 -or $bytes.Length -gt 65536) {
+            throw "External approved Identity file is empty or oversized; HOLD"
+          }
+          $path = Join-Path $env:RUNNER_TEMP "approved-identity.json"
+          [System.IO.File]::WriteAllBytes($path, $bytes)
+          "APPROVED_IDENTITY_FILE=$path" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
       - name: Run factory regression tests
         if: steps.pick.outputs.ready == 'true'
         run: python -m unittest discover -s tests -v
@@ -50,10 +72,10 @@ jobs:
         run: python -m pip install --disable-pip-version-check "pyinstaller==6.16.0"
       - name: Build MSIX on Windows with approved package identity
         if: steps.pick.outputs.ready == 'true'
-        run: python tools/build_windows_msix.py --slug "${{ steps.pick.outputs.slug }}" --output dist/msix
+        run: python tools/build_windows_msix.py --slug "${{ steps.pick.outputs.slug }}" --approved-identity-file "$env:APPROVED_IDENTITY_FILE" --output dist/msix
       - name: Assemble verified MSIX handoff
         if: steps.pick.outputs.ready == 'true'
-        run: python tools/msix_handoff.py --slug "${{ steps.pick.outputs.slug }}" --msix "dist/msix/${{ steps.pick.outputs.slug }}.msix" --output dist/handoff
+        run: python tools/msix_handoff.py --slug "${{ steps.pick.outputs.slug }}" --approved-identity-file "$env:APPROVED_IDENTITY_FILE" --msix "dist/msix/${{ steps.pick.outputs.slug }}.msix" --output dist/handoff
       - name: Export package and checksum for Windows-all-auto
         if: steps.pick.outputs.ready == 'true'
         uses: actions/upload-artifact@v4

@@ -80,8 +80,8 @@ def main() -> int:
             os.environ.get("PUSH_BEFORE", ""),
             os.environ.get("GITHUB_SHA", ""),
         )
-        if not (Path("products") / slug / "store" / "approved-identity.json").is_file():
-            raise SelectionHold("approved Identity absent; do not invent Store IDs")
+        if not os.environ.get("APPROVED_IDENTITY_JSON_B64", "").strip():
+            raise SelectionHold("external approved-identity.json input missing; do not invent Store IDs")
     except (SelectionHold, subprocess.TimeoutExpired, OSError) as exc:
         reason = str(exc).replace("\r", " ").replace("\n", " ")[:200]
         print("MSIX_SELECTION_HOLD: " + reason)

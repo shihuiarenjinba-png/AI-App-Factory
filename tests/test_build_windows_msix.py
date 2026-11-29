@@ -63,6 +63,11 @@ class WindowsPackageContractTests(unittest.TestCase):
             ("Square44.png", (44, 44)),
         ):
             (asset_dir / name).write_bytes(png_bytes(*dims))
+        self.tracked_identity_path = self.product / "store" / "approved-identity.json"
+        self.tracked_identity_path.write_text(
+            json.dumps({"source_sha": "0" * 40, "request_id": "historical-stale-return"}),
+            encoding="utf-8",
+        )
 
         subprocess.run(
             ["git", "-C", str(self.root), "add", "products/demo-product"],
@@ -83,10 +88,11 @@ class WindowsPackageContractTests(unittest.TestCase):
             capture_output=True,
             text=True,
         ).stdout.strip()
-        self.identity_path = self.product / "store" / "approved-identity.json"
+        self.identity_path = self.root.parent / "approved-identity.json"
         self.identity = {
             "schema_version": "1.0",
             "reviewed": True,
+            "operator_verified": True,
             "source": "partner_center",
             "request_id": f"app-demo-product-{self.source_sha[:12]}",
             "product_type": "APP",
@@ -113,17 +119,91 @@ class WindowsPackageContractTests(unittest.TestCase):
             encoding="utf-8",
         )
 
-    def test_exact_source_bound_untracked_identity_passes(self):
-        product, cfg = verify_inputs(self.root, "demo-product")
+    def test_external_current_identity_passes_and_historical_tracked_identity_is_ignored(self):
+        historical_bytes = self.tracked_identity_path.read_bytes()
+        product, cfg, raw_identity = verify_inputs(self.root, "demo-product", self.identity_path)
         self.assertTrue(product.samefile(self.product))
         self.assertEqual(cfg["source_sha"], self.source_sha)
         self.assertEqual(cfg["version"], "1.0.0.0")
+        self.assertEqual(raw_identity, self.identity_path.read_bytes())
+        self.assertNotEqual(raw_identity, historical_bytes)
+        self.assertEqual(self.tracked_identity_path.read_bytes(), historical_bytes)
         self.assertEqual(len(verify_assets(product)), 3)
 
-    def test_missing_identity_holds(self):
+    def test_missing_external_identity_holds(self):
         self.identity_path.unlink()
-        with self.assertRaisesRegex(ValueError, "Identity return missing"):
-            verify_inputs(self.root, "demo-product")
+        with self.assertRaisesRegex(ValueError, "external approved Identity file is missing"):
+            verify_inputs(self.root, "demo-product", self.identity_path)
+
+    def test_external_identity_inside_repository_is_rejected(self):
+        inside = self.root / "operator-identity.json"
+        inside.write_bytes(self.identity_path.read_bytes())
+        with self.assertRaisesRegex(ValueError, "outside the repository worktree"):
+            verify_inputs(self.root, "demo-product", inside)
+
+    def test_external_identity_path_traversal_is_rejected(self):
+        traversed = self.root.parent / ".." / "approved-identity.json"
+        with self.assertRaisesRegex(ValueError, "path traversal"):
+            verify_inputs(self.root, "demo-product", traversed)
+
+    def test_external_identity_symlink_is_rejected(self):
+        link = self.root.parent / "approved-identity-link.json"
+        try:
+            link.symlink_to(self.identity_path)
+        except OSError:
+            self.skipTest("symlink creation is unavailable on this runner")
+        self.addCleanup(lambda: link.unlink(missing_ok=True))
+        with self.assertRaisesRegex(ValueError, "symlink or junction"):
+            verify_inputs(self.root, "demo-product", link)
+
+    def test_external_identity_duplicate_json_keys_are_rejected(self):
+        self.identity_path.write_bytes(b'{"source_sha":"a","source_sha":"b"}')
+        with self.assertRaisesRegex(ValueError, "duplicate keys"):
+            verify_inputs(self.root, "demo-product", self.identity_path)
+
+    def test_external_identity_oversized_file_is_rejected(self):
+        self.identity_path.write_bytes(b"x" * (64 * 1024 + 1))
+        with self.assertRaisesRegex(ValueError, "empty or oversized"):
+            verify_inputs(self.root, "demo-product", self.identity_path)
+
+    def test_operator_verified_missing_or_false_is_rejected(self):
+        for value in ("missing", False):
+            with self.subTest(value=value):
+                candidate = dict(self.identity)
+                if value == "missing":
+                    candidate.pop("operator_verified", None)
+                else:
+                    candidate["operator_verified"] = False
+                self.write_identity(candidate)
+                with self.assertRaisesRegex(ValueError, "operator_verified must be true"):
+                    verify_inputs(self.root, "demo-product", self.identity_path)
+
+    def test_wrong_partner_center_source_is_rejected(self):
+        self.write_identity(dict(self.identity, source="manual"))
+        with self.assertRaisesRegex(ValueError, "Partner Center Identity not verified"):
+            verify_inputs(self.root, "demo-product", self.identity_path)
+
+    def test_request_id_mismatch_is_rejected(self):
+        self.write_identity(dict(self.identity, request_id="app-demo-product-000000000000"))
+        with self.assertRaisesRegex(ValueError, "request ID"):
+            verify_inputs(self.root, "demo-product", self.identity_path)
+
+    def test_missing_store_id_is_rejected(self):
+        candidate = dict(self.identity)
+        candidate.pop("store_id")
+        self.write_identity(candidate)
+        with self.assertRaisesRegex(ValueError, "Store ID"):
+            verify_inputs(self.root, "demo-product", self.identity_path)
+
+    def test_invalid_authoritative_version_is_rejected(self):
+        self.write_identity(dict(self.identity, version="1.0.0"))
+        with self.assertRaisesRegex(ValueError, "Invalid authoritative Package Version"):
+            verify_inputs(self.root, "demo-product", self.identity_path)
+
+    def test_untrusted_partner_center_evidence_is_rejected(self):
+        self.write_identity(dict(self.identity, evidence_url="https://partner.microsoft.com.evil.example/item"))
+        with self.assertRaisesRegex(ValueError, "Invalid official Partner Center evidence URL"):
+            verify_inputs(self.root, "demo-product", self.identity_path)
 
     def test_stale_source_identity_is_rejected(self):
         stale = dict(
@@ -135,20 +215,20 @@ class WindowsPackageContractTests(unittest.TestCase):
         )
         self.write_identity(stale)
         with self.assertRaisesRegex(ValueError, "stale approved Identity"):
-            verify_inputs(self.root, "demo-product")
+            verify_inputs(self.root, "demo-product", self.identity_path)
 
     def test_missing_authoritative_version_is_not_guessed(self):
         missing = dict(self.identity)
         missing.pop("version")
         self.write_identity(missing)
         with self.assertRaisesRegex(ValueError, "Version missing; do not infer"):
-            verify_inputs(self.root, "demo-product")
+            verify_inputs(self.root, "demo-product", self.identity_path)
 
     def test_version_gate_hold_is_rejected(self):
         held = dict(self.identity, package_version_gate="HOLD")
         self.write_identity(held)
         with self.assertRaisesRegex(ValueError, "Version gate is not approved"):
-            verify_inputs(self.root, "demo-product")
+            verify_inputs(self.root, "demo-product", self.identity_path)
 
     def test_missing_null_and_unknown_package_version_gate_are_rejected(self):
         cases = ("MISSING", None, "UNKNOWN")
@@ -161,27 +241,27 @@ class WindowsPackageContractTests(unittest.TestCase):
                     candidate["package_version_gate"] = gate
                 self.write_identity(candidate)
                 with self.assertRaisesRegex(ValueError, "Version gate is not approved"):
-                    verify_inputs(self.root, "demo-product")
+                    verify_inputs(self.root, "demo-product", self.identity_path)
 
     def test_all_explicit_approved_package_version_gate_values_pass(self):
         for gate in ("PASS", "APPROVED", "VERIFIED"):
             with self.subTest(gate=gate):
                 self.write_identity(dict(self.identity, package_version_gate=gate))
-                product, cfg = verify_inputs(self.root, "demo-product")
+                product, cfg, raw_identity = verify_inputs(self.root, "demo-product", self.identity_path)
                 self.assertTrue(product.samefile(self.product))
                 self.assertEqual(cfg["package_version_gate"], gate)
 
     def test_source_branch_mismatch_is_rejected(self):
         self.write_identity(dict(self.identity, source_branch="codex/another-product"))
         with self.assertRaisesRegex(ValueError, "source branch"):
-            verify_inputs(self.root, "demo-product")
+            verify_inputs(self.root, "demo-product", self.identity_path)
 
     def test_missing_source_branch_is_rejected(self):
         candidate = dict(self.identity)
         candidate.pop("source_branch")
         self.write_identity(candidate)
         with self.assertRaisesRegex(ValueError, "source branch"):
-            verify_inputs(self.root, "demo-product")
+            verify_inputs(self.root, "demo-product", self.identity_path)
 
     def test_non_codex_branch_is_rejected(self):
         subprocess.run(
@@ -189,46 +269,31 @@ class WindowsPackageContractTests(unittest.TestCase):
             check=True,
         )
         with self.assertRaisesRegex(ValueError, "isolated codex work branch"):
-            verify_inputs(self.root, "demo-product")
+            verify_inputs(self.root, "demo-product", self.identity_path)
 
     def test_missing_display_name_is_rejected(self):
         candidate = dict(self.identity)
         candidate.pop("display_name")
         self.write_identity(candidate)
         with self.assertRaisesRegex(ValueError, "Display Name"):
-            verify_inputs(self.root, "demo-product")
+            verify_inputs(self.root, "demo-product", self.identity_path)
 
-    def test_identity_cannot_be_committed_into_the_source(self):
-        subprocess.run(
-            ["git", "-C", str(self.root), "add", "products/demo-product/store/approved-identity.json"],
-            check=True,
-        )
-        subprocess.run(
-            ["git", "-C", str(self.root), "commit", "-m", "invalid tracked identity fixture"],
-            check=True,
-            capture_output=True,
-        )
-        new_head = subprocess.run(
-            ["git", "-C", str(self.root), "rev-parse", "HEAD"],
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout.strip()
-        tracked = dict(
-            self.identity,
-            source_sha=new_head,
-            verified_source_sha=new_head,
-            expected_head_sha=new_head,
-            request_id=f"app-demo-product-{new_head[:12]}",
-        )
-        self.write_identity(tracked)
-        with self.assertRaisesRegex(ValueError, "tracked in the source commit"):
-            verify_inputs(self.root, "demo-product")
+    def test_historical_tracked_identity_is_preserved_and_not_used(self):
+        historical = self.tracked_identity_path.read_bytes()
+        product, cfg, raw_identity = verify_inputs(self.root, "demo-product", self.identity_path)
+        self.assertEqual(cfg, self.identity)
+        self.assertEqual(raw_identity, self.identity_path.read_bytes())
+        self.assertEqual(self.tracked_identity_path.read_bytes(), historical)
+
+    def test_modified_historical_tracked_identity_is_rejected(self):
+        self.tracked_identity_path.write_text('{"tampered":true}', encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "product source differs from committed HEAD"):
+            verify_inputs(self.root, "demo-product", self.identity_path)
 
     def test_modified_product_source_is_rejected(self):
         (self.product / "main.py").write_text("print('modified')\n", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "differs from committed HEAD"):
-            verify_inputs(self.root, "demo-product")
+            verify_inputs(self.root, "demo-product", self.identity_path)
 
     def test_missing_png_is_rejected(self):
         (self.product / "store/assets/StoreLogo.png").unlink()
@@ -298,7 +363,7 @@ class WindowsPackageContractTests(unittest.TestCase):
         output = self.root / "package-output"
         with patch("tools.build_windows_msix.sys.platform", "win32"):
             with self.assertRaisesRegex(ValueError, "stale approved Identity"):
-                build(self.root, "demo-product", output)
+                build(self.root, "demo-product", output, self.identity_path)
         self.assertFalse(output.exists())
 
     def test_unsafe_slug_is_rejected_before_path_lookup(self):
@@ -306,7 +371,7 @@ class WindowsPackageContractTests(unittest.TestCase):
                      "demo/product", "Demo-product", "", "a"):
             with self.subTest(slug=slug):
                 with self.assertRaisesRegex(ValueError, "unsafe product slug"):
-                    verify_inputs(self.root, slug)
+                    verify_inputs(self.root, slug, self.identity_path)
 
 
 if __name__ == "__main__":

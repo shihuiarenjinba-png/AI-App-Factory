@@ -1,7 +1,8 @@
 """Package a previously built, SHA-pinned Windows APP EXE after official Identity return.
 
-This is a local/Windows-only MakeAppx path. No new PyInstaller build, no Store
-Identity inference, no signing or Store submission. Only real EXE bytes are used.
+This is a local/Windows-only MakeAppx path. The approved Identity must be
+supplied explicitly from an external operator file. No new PyInstaller build,
+no Store Identity inference, no signing or Store submission. Only real EXE bytes are used.
 """
 from __future__ import annotations
 
@@ -73,20 +74,12 @@ def inspect_exe_evidence(root: Path, slug: str, evidence: Path,
             path = raw.decode("utf-8")
         except UnicodeDecodeError as exc:
             raise ValueError("non-UTF-8 source change") from exc
-        if (path != f"products/{slug}/store/approved-identity.json"
-                and not path.startswith(f"products/{slug}/store/assets/")):
-            raise ValueError("APP code/proposal changed since pinned EXE build")
+        raise ValueError("APP source changed since pinned EXE build")
     status = _git(root, "status", "--porcelain", "--untracked-files=all", "--", *paths)
     if status:
-        identity_path = f"products/{slug}/store/approved-identity.json".encode("utf-8")
-        unexpected = []
-        for line in status.splitlines():
-            # The only permitted worktree addition is the operator-return file.
-            # It must remain untracked so it cannot change the immutable source SHA.
-            if line[3:].strip() != identity_path:
-                unexpected.append(line)
-        if unexpected:
-            raise ValueError("uncommitted APP source changes other than the approved Identity return")
+        raise ValueError(
+            "uncommitted APP source changes; the approved Identity must remain outside the worktree"
+        )
     if evidence.is_symlink() or not evidence.is_dir():
         raise ValueError("EXE evidence directory absent or linked")
     exe = evidence / (slug + ".exe")
@@ -137,12 +130,20 @@ def pack_with_makeappx(layout: Path, destination: Path) -> None:
                     "/p", str(destination), "/o"], check=True, timeout=180)
 
 
-def build_from_exe(root: Path, slug: str, evidence: Path, out: Path,
-                   source_sha: str, source_branch: str, request_id: str) -> dict:
+def build_from_exe(
+    root: Path,
+    slug: str,
+    evidence: Path,
+    out: Path,
+    source_sha: str,
+    source_branch: str,
+    request_id: str,
+    approved_identity_file: Path | str | None = None,
+) -> dict:
     if sys.platform != "win32":
         raise ValueError("real Windows runner required")
     root = root.resolve(strict=True)
-    product, identity = verify_inputs(root, slug)
+    product, identity, _identity_bytes = verify_inputs(root, slug, approved_identity_file)
     exe, exe_hash = inspect_exe_evidence(
         root, slug, evidence, source_sha, source_branch, request_id)
     if out.exists() or out.is_symlink():
@@ -197,10 +198,12 @@ def main(argv=None) -> int:
     p.add_argument("--source-sha", required=True)
     p.add_argument("--source-branch", required=True)
     p.add_argument("--request-id", required=True)
+    p.add_argument("--approved-identity-file", required=True, type=Path)
     args = p.parse_args(argv)
     try:
         print(json.dumps(build_from_exe(args.root, args.slug, args.exe_evidence,
-              args.output, args.source_sha, args.source_branch, args.request_id),
+              args.output, args.source_sha, args.source_branch, args.request_id,
+              args.approved_identity_file),
               ensure_ascii=False, sort_keys=True))
         return 0
     except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError,
