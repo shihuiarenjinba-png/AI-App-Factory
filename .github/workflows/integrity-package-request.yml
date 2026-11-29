@@ -5,6 +5,7 @@ on:
     paths:
       - 'package_handoff_request.py'
       - 'tests/test_package_handoff_request.py'
+      - 'tests/test_file_integrity_package_asset_mapping.py'
       - '.github/workflows/integrity-package-request.yml'
       - '.github/workflows/integrity-native-gui.yml'
       - '.github/workflows/integrity-store-assets-gate.yml'
