@@ -4,6 +4,8 @@ on:
     paths:
       - 'products/file-integrity-ledger/store/assets/**'
       - 'products/file-integrity-ledger/tests/test_store_assets.py'
+      - 'products/file-integrity-ledger/tests/windows_exe_gui_smoke.py'
+      - 'tests/test_file_integrity_window_bounds.py'
       - '.github/workflows/integrity-store-assets-gate.yml'
       - 'package_handoff_request.py'
       - 'tests/test_package_handoff_request.py'
