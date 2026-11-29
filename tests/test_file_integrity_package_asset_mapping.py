@@ -26,8 +26,8 @@ PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 # Frozen from PR153's exact-head native-GUI artifact png-sha256.txt.
 EXPECTED_ASSET_SHA256 = {
     "StoreLogo.png": "224fa777280cf61877c14146e920fca32bb90bff6f0cea3df4ed0ac77c0645a9",
-    "Square150.png": "e00136c7a319756ccc48c2dc50136f5872e272e806cd592a6beb8922bbb1742",
-    "Square44.png": "bd61099427a770f8dff247f0f6928e5d50ba2cd8265797c7f13952e96147d70d",
+    "Square150.png": "e00136c7a319756ccc48c2dc50136f5872e272e806cd592a6bebb8922bbb1742",
+    "Square44.png": "bd61099427a770f8ddf247f0f6928e5d50ba2cd8265797c7f13952e96147d70d",
 }
 
 # Synthetic fixture only. This never enters the checked-out product tree.
