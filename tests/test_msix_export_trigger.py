@@ -1,4 +1,4 @@
-"""Static regression for the source-pinned Focus MSIX export workflow."""
+"""Static regression for the source-pinned Focus MSIX export trigger."""
 import unittest
 from pathlib import Path
 
@@ -6,18 +6,20 @@ from tools.msix_export_ref_guard import validate_export_context
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = (ROOT / ".github/workflows/msix-export.yml").read_text(encoding="utf-8")
+BUILDER_BRANCH = "codex/focus-source-pinned-msix-export-20261201-0333"
+REQUEST_PATH = "ops/focus-session-desk-msix-export.request.json"
 
 
 class MsixExportTriggerTests(unittest.TestCase):
-    def test_export_is_manual_only_and_uses_exact_source_confirmation(self):
-        self.assertIn("  workflow_dispatch:", WORKFLOW)
-        self.assertNotIn("\n  push:", WORKFLOW)
-        self.assertIn("confirm_source_sha:", WORKFLOW)
-        self.assertIn("confirm_request_id:", WORKFLOW)
-        self.assertIn("FOCUS_SOURCE_SHA: b6b69464a9c7450489338bc7542fd22cf190ed42", WORKFLOW)
-        self.assertIn("FOCUS_REQUEST_ID: app-focus-session-desk-b6b69464a9c7", WORKFLOW)
-        self.assertIn("$env:CONFIRM_SOURCE_SHA -cne $env:FOCUS_SOURCE_SHA", WORKFLOW)
-        self.assertIn("$env:CONFIRM_REQUEST_ID -cne $env:FOCUS_REQUEST_ID", WORKFLOW)
+    def test_export_requires_an_explicit_marker_push_not_workflow_dispatch(self):
+        self.assertIn("  push:", WORKFLOW)
+        self.assertNotIn("workflow_dispatch", WORKFLOW)
+        self.assertIn("branches:", WORKFLOW)
+        self.assertIn("- " + BUILDER_BRANCH, WORKFLOW)
+        self.assertIn("paths:", WORKFLOW)
+        self.assertIn("- " + REQUEST_PATH, WORKFLOW)
+        self.assertIn("python tools/msix_export_request.py", WORKFLOW)
+        self.assertIn("operator_confirmed", (ROOT / "tools/msix_export_request.py").read_text(encoding="utf-8"))
 
     def test_builder_and_product_source_are_separate_checkouts(self):
         self.assertGreaterEqual(WORKFLOW.count("uses: actions/checkout@v4"), 2)
@@ -27,28 +29,26 @@ class MsixExportTriggerTests(unittest.TestCase):
         self.assertIn("git -C $source branch --show-current", WORKFLOW)
         self.assertIn("FOCUS_SOURCE_BRANCH: codex/focus-store-assets-gate-20261118", WORKFLOW)
 
-    def test_manual_dispatch_is_restricted_to_codex_builder_branches(self):
-        for event, ref, ref_type in (
-            ("workflow_dispatch", "refs/heads/main", "branch"),
-            ("workflow_dispatch", "refs/heads/release", "branch"),
-            ("workflow_dispatch", "refs/heads/release/v1", "branch"),
-            ("workflow_dispatch", "refs/tags/v1.0", "tag"),
-            ("pull_request", "refs/heads/codex/example", "branch"),
-            ("workflow_dispatch", "refs/heads/codex/../main", "branch"),
-            ("workflow_dispatch", "refs/heads/codex//test", "branch"),
-            ("workflow_dispatch", "", ""),
-        ):
+    def test_guard_accepts_only_the_exact_push_branch(self):
+        self.assertEqual(
+            validate_export_context("push", "refs/heads/" + BUILDER_BRANCH, "branch"),
+            BUILDER_BRANCH,
+        )
+        rejected = (
+            ("workflow_dispatch", "refs/heads/" + BUILDER_BRANCH, "branch"),
+            ("push", "refs/heads/main", "branch"),
+            ("push", "refs/heads/release", "branch"),
+            ("push", "refs/heads/codex/another-branch", "branch"),
+            ("push", "refs/tags/v1.0", "tag"),
+            ("pull_request", "refs/heads/" + BUILDER_BRANCH, "branch"),
+            ("push", "refs/heads/codex/../main", "branch"),
+            ("push", "refs/heads/codex//test", "branch"),
+            ("push", "", ""),
+        )
+        for event, ref, ref_type in rejected:
             with self.subTest(event=event, ref=ref):
                 with self.assertRaises(ValueError):
                     validate_export_context(event, ref, ref_type)
-        self.assertEqual(
-            validate_export_context(
-                "workflow_dispatch",
-                "refs/heads/codex/focus-source-pinned-msix-export-20261201-0333",
-                "branch",
-            ),
-            "codex/focus-source-pinned-msix-export-20261201-0333",
-        )
 
     def test_external_identity_is_required_and_materialized_outside_source(self):
         self.assertIn("APPROVED_IDENTITY_JSON_B64", WORKFLOW)
