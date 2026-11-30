@@ -1,15 +1,10 @@
 name: Factory MSIX export
 on:
-  workflow_dispatch:
-    inputs:
-      confirm_source_sha:
-        description: "Confirm the exact immutable Focus Session Desk product source SHA"
-        required: true
-        type: string
-      confirm_request_id:
-        description: "Confirm the deterministic source-bound Identity request ID"
-        required: true
-        type: string
+  push:
+    branches:
+      - codex/focus-source-pinned-msix-export-20261201-0333
+    paths:
+      - ops/focus-session-desk-msix-export.request.json
 
 permissions:
   contents: read
@@ -33,24 +28,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Reject manual dispatch outside isolated work branches
+      - name: Reject export events outside the isolated builder branch
         run: python tools/msix_export_ref_guard.py
 
-      - name: Confirm exact source SHA and request ID
+      - name: Require explicit unsigned-MSIX operator request
         shell: pwsh
-        env:
-          CONFIRM_SOURCE_SHA: ${{ inputs.confirm_source_sha }}
-          CONFIRM_REQUEST_ID: ${{ inputs.confirm_request_id }}
         run: |
-          if ($env:CONFIRM_SOURCE_SHA -cne $env:FOCUS_SOURCE_SHA) {
-            throw "Confirmed source SHA does not match the pinned Focus source"
-          }
-          if ($env:CONFIRM_REQUEST_ID -cne $env:FOCUS_REQUEST_ID) {
-            throw "Confirmed request ID does not match the pinned Focus request"
-          }
-          if ($env:GITHUB_REF_TYPE -cne "branch" -or $env:GITHUB_REF_NAME -notmatch '^codex/') {
-            throw "Builder workflow must run from an isolated codex branch"
-          }
+          python tools/msix_export_request.py --request ops/focus-session-desk-msix-export.request.json --source-sha "$env:FOCUS_SOURCE_SHA" --request-id "$env:FOCUS_REQUEST_ID"
 
       - name: Checkout exact Focus Session Desk product source
         uses: actions/checkout@v4
