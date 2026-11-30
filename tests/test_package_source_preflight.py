@@ -1,4 +1,4 @@
-"""Regression tests for exact source-to-request binding in package preflight."""
+"""Regression tests for exact source-to-request and source-branch binding."""
 from pathlib import Path
 import struct
 import subprocess
@@ -39,26 +39,30 @@ class PackageSourcePreflightTests(unittest.TestCase):
         self.git("config", "user.email", "qa@example.invalid")
 
         self.slug = "focus-session-desk"
-        self.product = self.root / "products" / self.slug
-        assets = self.product / "store" / "assets"
-        assets.mkdir(parents=True)
-        (self.product / "manifest.json").write_text(
-            '{"kind":"app","slug":"focus-session-desk","entry":"main.py"}\n',
-            encoding="utf-8",
-        )
-        (self.product / "main.py").write_text(
-            "print('preflight fixture')\n", encoding="utf-8"
-        )
-        for filename, dimensions in (
-            ("StoreLogo.png", (300, 300)),
-            ("Square150.png", (150, 150)),
-            ("Square44.png", (44, 44)),
-        ):
-            (assets / filename).write_bytes(png_bytes(*dimensions))
+        for slug in ("focus-session-desk", "file-integrity-ledger"):
+            product = self.root / "products" / slug
+            assets = product / "store" / "assets"
+            assets.mkdir(parents=True)
+            (product / "manifest.json").write_text(
+                f'{{"kind":"app","slug":"{slug}","entry":"main.py"}}\n',
+                encoding="utf-8",
+            )
+            (product / "main.py").write_text(
+                "print('preflight fixture')\n", encoding="utf-8"
+            )
+            for filename, dimensions in (
+                ("StoreLogo.png", (300, 300)),
+                ("Square150.png", (150, 150)),
+                ("Square44.png", (44, 44)),
+            ):
+                (assets / filename).write_bytes(png_bytes(*dimensions))
 
-        self.git("add", "products/focus-session-desk")
-        self.git("commit", "-m", "fixture: immutable Focus source")
+        self.git("add", "products")
+        self.git("commit", "-m", "fixture: immutable Focus and File Integrity sources")
+        self.git("branch", "-M", "codex/qa-fixture")
         self.source_sha = self.git("rev-parse", "HEAD")
+        self.source_branch = self.git("branch", "--show-current")
+        self.product = self.root / "products" / self.slug
 
     def git(self, *args):
         return subprocess.run(
@@ -84,13 +88,66 @@ class PackageSourcePreflightTests(unittest.TestCase):
         self.assertIs(report["store_submission"], False)
         self.assertIs(report["publish"], False)
 
-    def test_stale_source_request_pair_is_rejected(self):
+    def test_current_file_integrity_request_is_bound_to_exact_branch_and_sha(self):
+        slug = "file-integrity-ledger"
+        request_id = f"app-{slug}-{self.source_sha[:12]}"
+        report = inspect_source(
+            self.root,
+            slug,
+            self.source_sha,
+            request_id,
+            self.source_branch,
+        )
+
+        self.assertEqual(report["source_branch"], self.source_branch)
+        self.assertEqual(report["expected_source_branch"], self.source_branch)
+        self.assertEqual(report["source_sha"], self.source_sha)
+        self.assertEqual(report["expected_source_sha"], self.source_sha)
+        self.assertEqual(report["factory_request_id"], request_id)
+        self.assertEqual(report["factory_request_source_sha"], self.source_sha)
+        self.assertEqual(report["request_binding_status"], "PASS")
+        self.assertEqual(report["asset_validation"], "PASS")
+        self.assertEqual(report["identity_status"], "MISSING")
+        self.assertEqual(report["version_status"], "UNAVAILABLE")
+        self.assertEqual(report["status"], "DELIVERY_HOLD")
+        self.assertIs(report["makeappx_invoked"], False)
+        self.assertIs(report["product_msix_created"], False)
+        self.assertIs(report["store_submission"], False)
+        self.assertIs(report["publish"], False)
+
+    def test_stale_focus_source_request_pair_is_rejected(self):
         stale_request_id = f"app-{self.slug}-fb6293839bc7"
         with self.assertRaisesRegex(
             ValueError, "factory request id does not match current source SHA"
         ):
             inspect_source(
                 self.root, self.slug, self.source_sha, stale_request_id
+            )
+
+    def test_file_integrity_source_request_mismatch_is_rejected(self):
+        slug = "file-integrity-ledger"
+        wrong_request_id = f"app-{slug}-000000000000"
+        with self.assertRaisesRegex(
+            ValueError, "factory request id does not match current source SHA"
+        ):
+            inspect_source(
+                self.root,
+                slug,
+                self.source_sha,
+                wrong_request_id,
+                self.source_branch,
+            )
+
+    def test_file_integrity_source_branch_mismatch_is_rejected(self):
+        slug = "file-integrity-ledger"
+        request_id = f"app-{slug}-{self.source_sha[:12]}"
+        with self.assertRaisesRegex(ValueError, "source branch mismatch"):
+            inspect_source(
+                self.root,
+                slug,
+                self.source_sha,
+                request_id,
+                "codex/stale-integrity-source",
             )
 
     def test_request_id_is_not_inferred_when_not_supplied(self):
