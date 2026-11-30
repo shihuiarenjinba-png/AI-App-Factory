@@ -386,7 +386,11 @@ try:
                 f"{label}: expected {expected}, got {rows[0]['status']}")
             receipt["steps"].append(f"{label}:{expected}:gui_csv_verified")
             receipt.setdefault("csv_evidence", {})[label] = rows[0]
-            receipt.setdefault("csv_bom_verified", {})[label] = True
+            receipt.setdefault("csv_bom_verified", {})[label] = {
+                "present": True,
+                "bytes": len(raw_csv),
+                "sha256": hashlib.sha256(raw_csv).hexdigest(),
+            }
             (out / f"{label}.csv").write_bytes(raw_csv)
 
         open_baseline()
