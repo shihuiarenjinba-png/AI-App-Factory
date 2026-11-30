@@ -12,6 +12,9 @@ on:
       - 'scripts/package_source_preflight.py'
       - 'scripts/run_makeappx_qa_fixture.py'
       - '.github/workflows/package-source-preflight.yml'
+  push:
+    branches:
+      - codex/package-preflight-pr160-source-20261201
   workflow_dispatch:
 
 permissions:
