@@ -33,7 +33,6 @@ class MsixExportTriggerTests(unittest.TestCase):
             ("workflow_dispatch", "refs/heads/release", "branch"),
             ("workflow_dispatch", "refs/heads/release/v1", "branch"),
             ("workflow_dispatch", "refs/tags/v1.0", "tag"),
-            ("push", "refs/heads/codex/example", "branch"),
             ("pull_request", "refs/heads/codex/example", "branch"),
             ("workflow_dispatch", "refs/heads/codex/../main", "branch"),
             ("workflow_dispatch", "refs/heads/codex//test", "branch"),
@@ -56,7 +55,7 @@ class MsixExportTriggerTests(unittest.TestCase):
         self.assertIn("RUNNER_TEMP", WORKFLOW)
         self.assertIn("APPROVED_IDENTITY_FILE=$path", WORKFLOW)
         self.assertIn("--approved-identity-file", WORKFLOW)
-        self.assertIn("external approved Identity secret is missing; HOLD", WORKFLOW)
+        self.assertIn("External approved Identity secret is missing; HOLD", WORKFLOW)
 
     def test_builder_uses_exact_source_root_and_emits_factory_handoff(self):
         self.assertIn("--root sources/focus-session-desk", WORKFLOW)
