@@ -3,6 +3,9 @@ name: File Integrity deterministic Provisioner request
 on:
   pull_request:
     paths:
+      - 'tests/test_file_integrity_window_bounds.py'
+      - 'tests/test_file_integrity_csv_bom.py'
+      - 'tools/file_integrity_csv_contract.py'
       - 'package_handoff_request.py'
       - 'tests/test_package_handoff_request.py'
       - '.github/workflows/integrity-package-request.yml'

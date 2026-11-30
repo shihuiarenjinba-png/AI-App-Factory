@@ -14,6 +14,11 @@ import traceback
 
 from pywinauto import Desktop, keyboard
 
+ROOT = Path(__file__).resolve().parents[3]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from tools.file_integrity_csv_contract import assert_utf8_bom
+
 exe = Path(sys.argv[1]).resolve()
 out = Path(sys.argv[2]).resolve()
 out.mkdir(parents=True, exist_ok=True)
@@ -28,6 +33,19 @@ receipt = {
     "result": "FAIL",
 }
 proc = None
+
+def _send_path_to_native_dialog(dialog, destination):
+    """Type a literal Windows path without pywinauto key-sequence expansion."""
+    dialog.set_focus()
+    keyboard.send_keys("%n")
+    keyboard.send_keys("^a")
+    path_keys = str(destination)
+    for token in ("~", "+", "^", "%", "{", "}"):
+        path_keys = path_keys.replace(token, "\\" + token)
+    keyboard.send_keys(path_keys, with_spaces=True, vk_packet=True)
+    keyboard.send_keys("{ENTER}")
+
+
 try:
     proc = subprocess.Popen([str(exe)], cwd=str(exe.parent))
     window = Desktop(backend="uia").window(title_re=".*File Integrity Ledger.*")
@@ -55,7 +73,12 @@ try:
     receipt["steps"].append("native_exe_first_use_visible_and_screenshot_saved")
 
     # Exercise native GUI against disposable fixtures only, never real user files.
-    with tempfile.TemporaryDirectory(prefix="integrity-native-e2e-") as folder:
+    # Use the hosted runner's short temp root to avoid profile short names such as
+    # RUNNER~1, which pywinauto interprets as a keyboard metacharacter.
+    temp_root = os.environ.get("RUNNER_TEMP") or str(exe.parent)
+    with tempfile.TemporaryDirectory(
+        prefix="integrity-native-e2e-", dir=temp_root
+    ) as folder:
         work = Path(folder)
         target = work / "fixture.txt"
         target.write_bytes(b"integrity-original\\n")
@@ -119,10 +142,7 @@ try:
                     win32_edits[-1].set_edit_text(str(baseline_path))
                     keyboard.send_keys("{ENTER}")
                 else:
-                    picker.set_focus()
-                    keyboard.send_keys("%n")
-                    keyboard.send_keys(str(baseline_path), with_spaces=True, vk_packet=True)
-                    keyboard.send_keys("{ENTER}")
+                    _send_path_to_native_dialog(picker, baseline_path)
             # Re-enumerate live dialogs instead of trusting a cached UIAWrapper.
             # A destroyed picker can retain stale element visibility in UIA.
             picker_handle = picker.handle
@@ -321,10 +341,7 @@ try:
                     win32_edits[-1].set_focus()
                     keyboard.send_keys("{ENTER}")
                 else:
-                    export_picker.set_focus()
-                    keyboard.send_keys("%n")
-                    keyboard.send_keys(str(csv_path), with_spaces=True, vk_packet=True)
-                    keyboard.send_keys("{ENTER}")
+                    _send_path_to_native_dialog(export_picker, csv_path)
             # A native Save As dialog may accept Enter as filename completion
             # rather than Save. Explicitly activate Save when still open.
             picker_handle = export_picker.handle
@@ -359,6 +376,8 @@ try:
                 except Exception:
                     pass
             assert csv_path.exists(), f"{label}: GUI did not write CSV"
+            raw_csv = csv_path.read_bytes()
+            assert_utf8_bom(raw_csv)
             with csv_path.open(encoding="utf-8-sig", newline="") as stream:
                 rows = list(csv.DictReader(stream))
             assert len(rows) == 1, f"{label}: expected exactly one CSV row, got {rows!r}"
@@ -367,7 +386,12 @@ try:
                 f"{label}: expected {expected}, got {rows[0]['status']}")
             receipt["steps"].append(f"{label}:{expected}:gui_csv_verified")
             receipt.setdefault("csv_evidence", {})[label] = rows[0]
-            (out / f"{label}.csv").write_bytes(csv_path.read_bytes())
+            receipt.setdefault("csv_bom_verified", {})[label] = {
+                "present": True,
+                "bytes": len(raw_csv),
+                "sha256": hashlib.sha256(raw_csv).hexdigest(),
+            }
+            (out / f"{label}.csv").write_bytes(raw_csv)
 
         open_baseline()
         receipt["steps"].append("native_snapshot_opened")
