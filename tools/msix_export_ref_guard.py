@@ -6,7 +6,7 @@ import re
 import sys
 
 _ALLOWED_BRANCH = "codex/focus-source-pinned-msix-export-20261201-0333"
-_ALLOWED_REF = re.compile(r"refs/heads/codex/[A-Za-z0-9][A-Za-z0-9._/-]*\\Z", re.ASCII)
+_ALLOWED_REF = re.compile(r"refs/heads/codex/[A-Za-z0-9][A-Za-z0-9._/-]*\Z", re.ASCII)
 
 
 def validate_export_context(event: str, ref: str, ref_type: str) -> str:
