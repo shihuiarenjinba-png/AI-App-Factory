@@ -2,6 +2,9 @@ name: File Integrity Store PNG delivery gate
 on:
   pull_request:
     paths:
+      - 'tests/test_file_integrity_window_bounds.py'
+      - 'tests/test_file_integrity_csv_bom.py'
+      - 'tools/file_integrity_csv_contract.py'
       - 'products/file-integrity-ledger/store/assets/**'
       - 'products/file-integrity-ledger/tests/test_store_assets.py'
       - '.github/workflows/integrity-store-assets-gate.yml'
