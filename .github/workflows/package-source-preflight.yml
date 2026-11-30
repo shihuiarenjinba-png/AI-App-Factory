@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - codex/app-preidentity-usjp-isolation-stack-20261126
+      - codex/app-preidentity-package-preflight-20261126
     paths:
       - 'tools/build_windows_msix.py'
       - 'tests/test_build_windows_msix.py'
@@ -11,6 +12,9 @@ on:
       - 'scripts/package_source_preflight.py'
       - 'scripts/run_makeappx_qa_fixture.py'
       - '.github/workflows/package-source-preflight.yml'
+  push:
+    branches:
+      - codex/package-preflight-pr160-source-20261201
   workflow_dispatch:
 
 permissions:
@@ -21,8 +25,10 @@ jobs:
     runs-on: windows-latest
     env:
       FOCUS_SOURCE_SHA: b6b69464a9c7450489338bc7542fd22cf190ed42
-      INTEGRITY_SOURCE_SHA: 33d612be2774ac155ea3d85289ec5cb7981c81c1
+      INTEGRITY_SOURCE_BRANCH: codex/integrity-pr115-consolidated-native-bom-20261130
+      INTEGRITY_SOURCE_SHA: 632d68e490cdc7ef4eaff90791c4411015c9d47d
       FOCUS_REQUEST_ID: app-focus-session-desk-b6b69464a9c7
+      INTEGRITY_REQUEST_ID: app-file-integrity-ledger-632d68e490cd
     steps:
       - name: Checkout QA PR raw head
         uses: actions/checkout@v4
@@ -40,16 +46,16 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Checkout exact File Integrity Ledger source
+      - name: Checkout current File Integrity Ledger source branch
         uses: actions/checkout@v4
         with:
           repository: shihuiarenjinba-png/AI-App-Factory
-          ref: ${{ env.INTEGRITY_SOURCE_SHA }}
+          ref: ${{ env.INTEGRITY_SOURCE_BRANCH }}
           path: sources/file-integrity-ledger
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Assert all raw source heads
+      - name: Assert all raw source heads and request tuples
         shell: pwsh
         run: |
           $qaExpected = "${{ github.event.pull_request.head.sha || github.sha }}"
@@ -57,14 +63,28 @@ jobs:
           if ($qaActual -ne $qaExpected) { throw "QA HEAD mismatch: $qaActual" }
           $focusActual = (git -C sources/focus-session-desk rev-parse HEAD).Trim()
           if ($focusActual -ne $env:FOCUS_SOURCE_SHA) { throw "Focus source HEAD mismatch: $focusActual" }
+          $expectedFocusRequest = "app-focus-session-desk-$($focusActual.Substring(0,12))"
+          if ($env:FOCUS_REQUEST_ID -ne $expectedFocusRequest) { throw "Focus request/source binding mismatch" }
+
+          $integrityBranch = (git -C sources/file-integrity-ledger branch --show-current).Trim()
+          if ($integrityBranch -ne $env:INTEGRITY_SOURCE_BRANCH) {
+            throw "File Integrity source branch mismatch: expected $env:INTEGRITY_SOURCE_BRANCH, got $integrityBranch"
+          }
           $integrityActual = (git -C sources/file-integrity-ledger rev-parse HEAD).Trim()
-          if ($integrityActual -ne $env:INTEGRITY_SOURCE_SHA) { throw "File Integrity source HEAD mismatch: $integrityActual" }
+          if ($integrityActual -ne $env:INTEGRITY_SOURCE_SHA) {
+            throw "File Integrity source branch drift: expected $env:INTEGRITY_SOURCE_SHA, got $integrityActual"
+          }
+          $expectedIntegrityRequest = "app-file-integrity-ledger-$($integrityActual.Substring(0,12))"
+          if ($env:INTEGRITY_REQUEST_ID -ne $expectedIntegrityRequest) {
+            throw "File Integrity request/source binding mismatch"
+          }
+
           Write-Host "QA_HEAD=$qaActual"
           Write-Host "FOCUS_SOURCE_HEAD=$focusActual"
-          $expectedRequest = "app-focus-session-desk-$($focusActual.Substring(0,12))"
-          if ($env:FOCUS_REQUEST_ID -ne $expectedRequest) { throw "Focus request/source binding mismatch" }
           Write-Host "FOCUS_REQUEST_ID=$env:FOCUS_REQUEST_ID"
+          Write-Host "FILE_INTEGRITY_SOURCE_BRANCH=$integrityBranch"
           Write-Host "FILE_INTEGRITY_SOURCE_HEAD=$integrityActual"
+          Write-Host "FILE_INTEGRITY_REQUEST_ID=$env:INTEGRITY_REQUEST_ID"
 
       - uses: actions/setup-python@v5
         with:
@@ -85,15 +105,17 @@ jobs:
           --expected-request-id $env:FOCUS_REQUEST_ID
           --output qa-package-preflight/focus-session-desk.json
 
-      - name: Preflight exact File Integrity Ledger source without building a product package
+      - name: Preflight current File Integrity Ledger source without building a product package
         run: >-
           python scripts/package_source_preflight.py
           --source-root sources/file-integrity-ledger
           --slug file-integrity-ledger
           --expected-source-sha $env:INTEGRITY_SOURCE_SHA
+          --expected-source-branch $env:INTEGRITY_SOURCE_BRANCH
+          --expected-request-id $env:INTEGRITY_REQUEST_ID
           --output qa-package-preflight/file-integrity-ledger.json
 
-      - name: Run source/request binding regression
+      - name: Run source/request/branch binding regressions
         run: python -m unittest discover -s tests -p test_package_source_preflight.py -v
 
       - name: Assert exact source-bound fail-closed product holds and valid PNG assets
@@ -115,17 +137,24 @@ jobs:
           }
 
           $integrity = Get-Content qa-package-preflight/file-integrity-ledger.json -Raw | ConvertFrom-Json
-          if ($integrity.asset_validation -ne "PASS" -or
+          if ($integrity.source_sha -ne $env:INTEGRITY_SOURCE_SHA -or
+              $integrity.expected_source_sha -ne $env:INTEGRITY_SOURCE_SHA -or
+              $integrity.source_branch -ne $env:INTEGRITY_SOURCE_BRANCH -or
+              $integrity.expected_source_branch -ne $env:INTEGRITY_SOURCE_BRANCH -or
+              $integrity.factory_request_id -ne $env:INTEGRITY_REQUEST_ID -or
+              $integrity.factory_request_source_sha -ne $env:INTEGRITY_SOURCE_SHA -or
+              $integrity.request_binding_status -ne "PASS" -or
+              $integrity.asset_validation -ne "PASS" -or
               $integrity.identity_status -ne "MISSING" -or
               $integrity.version_status -ne "UNAVAILABLE" -or
               $integrity.status -ne "DELIVERY_HOLD" -or
-              $integrity.request_binding_status -ne "NOT_SUPPLIED" -or
               $integrity.makeappx_invoked -ne $false -or
               $integrity.product_msix_created -ne $false -or
               $integrity.store_submission -ne $false -or
               $integrity.publish -ne $false) {
-            throw "File Integrity preflight did not preserve the fail-closed delivery hold"
+            throw "File Integrity preflight did not preserve the exact source/request fail-closed delivery hold"
           }
+
       - name: Invoke real MakeAppx on disposable QA fixture only
         run: python scripts/run_makeappx_qa_fixture.py --output-dir qa-package-preflight/makeappx-qa-fixture
 

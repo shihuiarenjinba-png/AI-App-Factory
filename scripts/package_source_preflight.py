@@ -20,17 +20,34 @@ from tools.build_windows_msix import (
 )
 
 
+def source_branch(source_root: Path) -> str:
+    result = subprocess.run(
+        ["git", "-C", str(source_root), "branch", "--show-current"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return result.stdout.strip()
+
+
 def inspect_source(
     source_root: Path,
     slug: str,
     expected_sha: str,
     expected_request_id: str | None = None,
+    expected_branch: str | None = None,
 ) -> dict:
     source_root = Path(source_root).resolve(strict=True)
     actual_sha = source_head(source_root)
     if actual_sha != expected_sha:
         raise ValueError(
             f"source checkout mismatch for {slug}: expected {expected_sha}, got {actual_sha}"
+        )
+
+    actual_branch = source_branch(source_root)
+    if expected_branch is not None and actual_branch != expected_branch:
+        raise ValueError(
+            f"source branch mismatch for {slug}: expected {expected_branch}, got {actual_branch or 'DETACHED'}"
         )
 
     factory_request_id = None
@@ -99,6 +116,8 @@ def inspect_source(
     return {
         "schema": "factory-msix-source-preflight-v1",
         "product_slug": slug,
+        "source_branch": actual_branch or None,
+        "expected_source_branch": expected_branch,
         "source_sha": actual_sha,
         "expected_source_sha": expected_sha,
         # Factory request binding is deterministic QA metadata, not an Identity return.
@@ -126,6 +145,10 @@ def main(argv=None) -> int:
     parser.add_argument("--slug", required=True)
     parser.add_argument("--expected-source-sha", required=True)
     parser.add_argument(
+        "--expected-source-branch",
+        help="Optional branch name that must resolve to the exact expected source SHA.",
+    )
+    parser.add_argument(
         "--expected-request-id",
         help="Optional deterministic Factory request ID bound to the exact source SHA.",
     )
@@ -139,6 +162,7 @@ def main(argv=None) -> int:
             args.slug,
             args.expected_source_sha,
             args.expected_request_id,
+            args.expected_source_branch,
         )
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(
