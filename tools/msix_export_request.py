@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 from pathlib import Path
 import re
 import stat
@@ -22,11 +21,15 @@ EXPECTED_FIELDS = {
 }
 
 
+class DuplicateRequestMarkerKey(ValueError):
+    pass
+
+
 def _unique_object(pairs):
     result = {}
     for key, value in pairs:
         if key in result:
-            raise ValueError("duplicate request marker key")
+            raise DuplicateRequestMarkerKey("duplicate request marker key")
         result[key] = value
     return result
 
@@ -48,7 +51,9 @@ def validate_request(path: Path, expected_source_sha: str, expected_request_id: 
         raise ValueError("request marker changed while reading")
     try:
         data = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object)
-    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
+    except DuplicateRequestMarkerKey as error:
+        raise ValueError("duplicate request marker key") from error
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
         raise ValueError("request marker JSON is invalid") from error
     if not isinstance(data, dict) or set(data) != EXPECTED_FIELDS:
         raise ValueError("request marker fields are not exact")
