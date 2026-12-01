@@ -12,7 +12,7 @@ import sys
 import time
 import traceback
 
-from pywinauto import Desktop, keyboard
+from pywinauto import Desktop, keyboard, mouse
 
 ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
@@ -393,6 +393,74 @@ try:
             }
             (out / f"{label}.csv").write_bytes(raw_csv)
 
+        def export_missing_with_native_button():
+            """Exercise the visible Export CSV button after the MISSING result."""
+            window.set_focus()
+            rect = window.rectangle()
+            click_point = (rect.left + 566, rect.top + 123)
+            mouse.click(button="left", coords=click_point)
+            receipt["steps"].append("missing_state_native_export_button_click_sent")
+
+            save_dialog = Desktop(backend="win32").window(title_re=".*Export CSV.*")
+            save_dialog.wait("visible", timeout=15)
+            save_dialog.capture_as_image().save(out / "05-missing-button-save-dialog.png")
+            dialog_handle = save_dialog.handle
+            csv_path = work / "missing-button.csv"
+            _send_path_to_native_dialog(save_dialog, csv_path)
+
+            deadline = time.monotonic() + 12
+            while time.monotonic() < deadline and not csv_path.exists():
+                time.sleep(0.25)
+            if not csv_path.exists():
+                # Some common-dialog builds treat Enter as filename completion.
+                # Activate Save only while the exact dialog is still visible.
+                try:
+                    live = Desktop(backend="win32").window(handle=dialog_handle)
+                    if live.is_visible():
+                        live.set_focus()
+                        keyboard.send_keys("%s")
+                except Exception:
+                    pass
+                deadline = time.monotonic() + 8
+                while time.monotonic() < deadline and not csv_path.exists():
+                    time.sleep(0.25)
+
+            assert csv_path.is_file(), "Native Export CSV button did not write the selected file"
+            raw_csv = csv_path.read_bytes()
+            assert_utf8_bom(raw_csv)
+            with csv_path.open(encoding="utf-8-sig", newline="") as stream:
+                rows = list(csv.DictReader(stream))
+            assert len(rows) == 1, f"Button export expected one MISSING row, got {rows!r}"
+            assert rows[0]["path"] == str(target), "Button export path does not match the disposable fixture"
+            assert rows[0]["bytes"] == str(baseline["entries"][0]["size"]), "Button export byte count mismatch"
+            assert rows[0]["sha256"] == baseline["entries"][0]["sha256"], "Button export digest mismatch"
+            assert rows[0]["status"] == "MISSING", f"Button export status mismatch: {rows[0]['status']}"
+
+            window.wait("visible", timeout=10)
+            window.capture_as_image().save(out / "06-missing-button-exported.png")
+            assert (out / "06-missing-button-exported.png").stat().st_size > 1000
+            receipt["native_button_csv_export"] = {
+                "filename": csv_path.name,
+                "sha256": hashlib.sha256(raw_csv).hexdigest(),
+                "bytes": len(raw_csv),
+                "header": list(rows[0].keys()),
+                "data_rows": len(rows),
+                "fixture_status": rows[0]["status"],
+                "utf8_bom": True,
+                "button_click_screen_xy": list(click_point),
+                "save_dialog_screenshot": "05-missing-button-save-dialog.png",
+                "result_screenshot": "06-missing-button-exported.png",
+            }
+            receipt.setdefault("csv_evidence", {})["04-missing-button"] = rows[0]
+            receipt.setdefault("csv_bom_verified", {})["04-missing-button"] = {
+                "present": True,
+                "bytes": len(raw_csv),
+                "sha256": hashlib.sha256(raw_csv).hexdigest(),
+            }
+            (out / "04-missing-button.csv").write_bytes(raw_csv)
+            receipt["steps"].append("missing_state_native_export_button_csv_verified")
+            assert not target.exists(), "Button export changed the disposable missing fixture"
+
         open_baseline()
         receipt["steps"].append("native_snapshot_opened")
         verify_expected("02-unchanged", "UNCHANGED")
@@ -401,6 +469,7 @@ try:
         target.unlink()
         verify_expected("04-missing", "MISSING")
         assert not target.exists(), "Fixture deletion did not occur"
+        export_missing_with_native_button()
         receipt["steps"].append("fixture_only_no_user_files_accessed")
     window.close()
     proc.wait(timeout=15)
