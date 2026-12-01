@@ -1,30 +1,28 @@
-"""Regression checks for automatic MSIX export on the active Factory work branch."""
+"""Regression checks for the local-only APP MSIX handoff boundary."""
 import unittest
 from fnmatch import fnmatchcase
 from pathlib import Path
 
 from tools.msix_export_ref_guard import validate_export_context
 
-ROOT=Path(__file__).resolve().parents[1]
-WORKFLOW=(ROOT/".github/workflows/msix-export.yml").read_text(encoding="utf-8")
-SELECTOR=(ROOT/"tools/msix_push_product.py").read_text(encoding="utf-8")
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW = (ROOT / ".github/workflows/msix-export.yml").read_text(encoding="utf-8")
+SELECTOR = (ROOT / "tools/msix_push_product.py").read_text(encoding="utf-8")
+BUILDER = (ROOT / "tools/build_windows_msix.py").read_text(encoding="utf-8")
+HANDOFF = (ROOT / "tools/msix_handoff.py").read_text(encoding="utf-8")
+
 
 class MsixExportTriggerTests(unittest.TestCase):
-    def test_identity_return_on_any_codex_work_branch_triggers_export(self):
-        # Identity routing writes to per-product work branches, not only the
-        # original Factory bootstrap branch. Push filters must include them.
-        self.assertIn('      - "codex/**"',WORKFLOW)
-        self.assertIn('  push:',WORKFLOW)
-        self.assertIn('      - "products/**"',WORKFLOW)
-        for branch in ("codex/factory-autoloop-20261026",
-                       "codex/app-package-handoff-20261026",
-                       "codex/app-msix-container-gate-20261027",
-                       "codex/products/demo/identity-return"):
+    def test_only_codex_product_changes_trigger_the_cloud_guard(self):
+        self.assertIn('      - "codex/**"', WORKFLOW)
+        self.assertIn('      - "products/**"', WORKFLOW)
+        for branch in ("codex/factory-autoloop-20261026", "codex/products/demo/identity-return"):
             with self.subTest(branch=branch):
                 self.assertTrue(fnmatchcase(branch, "codex/**"))
         for branch in ("main", "release", "release/v1"):
             with self.subTest(branch=branch):
                 self.assertFalse(fnmatchcase(branch, "codex/**"))
+
     def test_manual_dispatch_cannot_export_main_release_or_tags(self):
         rejected = (
             ("workflow_dispatch", "refs/heads/main", "branch"),
@@ -43,45 +41,41 @@ class MsixExportTriggerTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     validate_export_context(event, ref, ref_type)
 
-    def test_work_branch_export_is_allowed_for_push_and_dispatch(self):
+    def test_codex_work_branch_is_allowed_for_push_and_dispatch(self):
         for event in ("push", "workflow_dispatch"):
-            for branch in ("codex/factory-autoloop-20261026",
-                           "codex/app-msix-export-work-branches-20261027",
-                           "codex/products/demo/identity-return"):
+            for branch in ("codex/factory-autoloop-20261026", "codex/products/demo/identity-return"):
                 with self.subTest(event=event, branch=branch):
                     self.assertEqual(
                         validate_export_context(event, "refs/heads/" + branch, "branch"),
                         branch,
                     )
 
-    def test_runtime_guard_precedes_any_build_or_product_selection(self):
-        self.assertIn("run: python tools/msix_export_ref_guard.py", WORKFLOW)
-        self.assertLess(
-            WORKFLOW.index("run: python tools/msix_export_ref_guard.py"),
-            WORKFLOW.index("Select exactly one product from the complete push range"),
-        )
-        self.assertLess(
-            WORKFLOW.index("run: python tools/msix_export_ref_guard.py"),
-            WORKFLOW.index("Build MSIX on Windows"),
-        )
+    def test_cloud_workflow_is_an_explicit_hold_and_never_transports_identity(self):
+        self.assertIn("MSIX_EXPORT_HOLD=LOCAL_OPERATOR_REQUIRED", WORKFLOW)
+        self.assertNotIn("APPROVED_IDENTITY_JSON_B64", WORKFLOW)
+        self.assertNotIn("secrets.", WORKFLOW)
+        self.assertNotIn("actions/upload-artifact@v4", WORKFLOW)
+        self.assertNotIn("tools/build_windows_msix.py", WORKFLOW)
+        self.assertNotIn("tools/msix_handoff.py", WORKFLOW)
 
-    def test_only_one_product_per_build(self):
-        self.assertIn('expected exactly one changed product', SELECTOR)
-        self.assertIn('PUSH_BEFORE: ${{ github.event.before }}', WORKFLOW)
-        self.assertIn('fetch-depth: 0', WORKFLOW)
-        self.assertIn('run: python tools/msix_push_product.py', WORKFLOW)
-        self.assertNotIn('git show --format= --name-only HEAD', WORKFLOW)
-    def test_build_never_fabricates_store_identity(self):
-        self.assertIn('approved-identity.json', SELECTOR)
-        self.assertIn('do not invent Store IDs', SELECTOR)
-    def test_windows_runner_and_binary_provenance(self):
-        self.assertIn('runs-on: windows-latest',WORKFLOW)
-        self.assertIn('tools/build_windows_msix.py',WORKFLOW)
-        self.assertIn('tools/msix_handoff.py',WORKFLOW)
-        self.assertIn('actions/upload-artifact@v4',WORKFLOW)
-        self.assertIn('factory-msix-handoff-',WORKFLOW)
+    def test_selector_accepts_only_a_local_external_identity_file_path(self):
+        self.assertIn("APPROVED_IDENTITY_FILE", SELECTOR)
+        self.assertIn("external approved Identity file path missing", SELECTOR)
+        self.assertIn("outside the repository worktree", SELECTOR)
+        self.assertNotIn("APPROVED_IDENTITY_JSON_B64", SELECTOR)
+
+    def test_builder_and_handoff_require_external_operator_file_and_preserve_bytes(self):
+        self.assertIn("--approved-identity-file", BUILDER)
+        self.assertIn("load_external_approved_identity", BUILDER)
+        self.assertIn("outside the repository worktree", BUILDER)
+        self.assertIn("--approved-identity-file", HANDOFF)
+        self.assertIn("approved_identity_file_sha", HANDOFF)
+        self.assertIn('dest / "approved-identity.json"', HANDOFF)
+
     def test_never_submits_to_store(self):
-        self.assertNotIn('msstore publish',WORKFLOW)
-        self.assertNotIn('Partner Center submit',WORKFLOW)
+        self.assertNotIn("msstore publish", WORKFLOW)
+        self.assertNotIn("Partner Center submit", WORKFLOW)
 
-if __name__=="__main__":unittest.main()
+
+if __name__ == "__main__":
+    unittest.main()

@@ -5,16 +5,25 @@ on:
     branches:
       - codex/app-preidentity-usjp-isolation-stack-20261126
       - codex/app-preidentity-package-preflight-20261126
+      - codex/package-preflight-pr160-source-20261201
     paths:
       - 'tools/build_windows_msix.py'
       - 'tests/test_build_windows_msix.py'
+      - 'tests/test_msix_export_trigger.py'
+      - 'tests/test_msix_from_prebuilt_exe.py'
+      - 'tests/test_msix_handoff.py'
+      - 'tools/build_windows_msix_from_exe.py'
+      - 'tools/msix_handoff.py'
+      - 'tools/msix_push_product.py'
+      - '.github/workflows/msix-export.yml'
+      - '.github/workflows/app-handoff-contract.yml'
       - 'tests/test_package_source_preflight.py'
       - 'scripts/package_source_preflight.py'
       - 'scripts/run_makeappx_qa_fixture.py'
       - '.github/workflows/package-source-preflight.yml'
   push:
     branches:
-      - codex/package-preflight-pr160-source-20261201
+      - codex/package-preflight-pr163-pr160-producer-20261202
   workflow_dispatch:
 
 permissions:
@@ -24,10 +33,11 @@ jobs:
   package-source-preflight:
     runs-on: windows-latest
     env:
-      FOCUS_SOURCE_SHA: b6b69464a9c7450489338bc7542fd22cf190ed42
+      FOCUS_SOURCE_BRANCH: codex/app-preidentity-focus-source-successor-20261201
+      FOCUS_SOURCE_SHA: dd052a8bf91cb468a885f0d3109bdf86c08715b2
       INTEGRITY_SOURCE_BRANCH: codex/integrity-pr115-consolidated-native-bom-20261130
       INTEGRITY_SOURCE_SHA: 632d68e490cdc7ef4eaff90791c4411015c9d47d
-      FOCUS_REQUEST_ID: app-focus-session-desk-b6b69464a9c7
+      FOCUS_REQUEST_ID: app-focus-session-desk-dd052a8bf91c
       INTEGRITY_REQUEST_ID: app-file-integrity-ledger-632d68e490cd
     steps:
       - name: Checkout QA PR raw head
@@ -41,7 +51,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: shihuiarenjinba-png/AI-App-Factory
-          ref: ${{ env.FOCUS_SOURCE_SHA }}
+          ref: ${{ env.FOCUS_SOURCE_BRANCH }}
           path: sources/focus-session-desk
           fetch-depth: 1
           persist-credentials: false
@@ -61,6 +71,8 @@ jobs:
           $qaExpected = "${{ github.event.pull_request.head.sha || github.sha }}"
           $qaActual = (git rev-parse HEAD).Trim()
           if ($qaActual -ne $qaExpected) { throw "QA HEAD mismatch: $qaActual" }
+          $focusBranch = (git -C sources/focus-session-desk branch --show-current).Trim()
+          if ($focusBranch -ne $env:FOCUS_SOURCE_BRANCH) { throw "Focus source branch mismatch: $focusBranch" }
           $focusActual = (git -C sources/focus-session-desk rev-parse HEAD).Trim()
           if ($focusActual -ne $env:FOCUS_SOURCE_SHA) { throw "Focus source HEAD mismatch: $focusActual" }
           $expectedFocusRequest = "app-focus-session-desk-$($focusActual.Substring(0,12))"
@@ -80,6 +92,7 @@ jobs:
           }
 
           Write-Host "QA_HEAD=$qaActual"
+          Write-Host "FOCUS_SOURCE_BRANCH=$focusBranch"
           Write-Host "FOCUS_SOURCE_HEAD=$focusActual"
           Write-Host "FOCUS_REQUEST_ID=$env:FOCUS_REQUEST_ID"
           Write-Host "FILE_INTEGRITY_SOURCE_BRANCH=$integrityBranch"
@@ -102,6 +115,7 @@ jobs:
           --source-root sources/focus-session-desk
           --slug focus-session-desk
           --expected-source-sha $env:FOCUS_SOURCE_SHA
+          --expected-source-branch $env:FOCUS_SOURCE_BRANCH
           --expected-request-id $env:FOCUS_REQUEST_ID
           --output qa-package-preflight/focus-session-desk.json
 
@@ -122,9 +136,13 @@ jobs:
         shell: pwsh
         run: |
           $focus = Get-Content qa-package-preflight/focus-session-desk.json -Raw | ConvertFrom-Json
-          if ($focus.asset_validation -ne "PASS" -or
-              $focus.identity_status -ne "STALE_TRACKED" -or
-              $focus.version_status -ne "MISSING" -or
+          if ($focus.source_branch -ne $env:FOCUS_SOURCE_BRANCH -or
+              $focus.expected_source_branch -ne $env:FOCUS_SOURCE_BRANCH -or
+              $focus.source_sha -ne $env:FOCUS_SOURCE_SHA -or
+              $focus.expected_source_sha -ne $env:FOCUS_SOURCE_SHA -or
+              $focus.asset_validation -ne "PASS" -or
+              $focus.identity_status -ne "MISSING" -or
+              $focus.version_status -ne "UNAVAILABLE" -or
               $focus.status -ne "DELIVERY_HOLD" -or
               $focus.factory_request_id -ne $env:FOCUS_REQUEST_ID -or
               $focus.factory_request_source_sha -ne $env:FOCUS_SOURCE_SHA -or

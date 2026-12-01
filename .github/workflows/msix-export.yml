@@ -1,31 +1,25 @@
-name: Factory MSIX export
+name: Factory MSIX export — local operator only
+
 on:
   push:
     branches:
-      # Approved Identity can be returned to any isolated codex work branch.
-      # Never build on main/release directly; the package gate still requires
-      # products/<slug>/store/approved-identity.json.
       - "codex/**"
     paths:
       - "products/**"
   workflow_dispatch:
     inputs:
       slug:
-        description: "Existing product slug; approved Identity and PNG assets required"
+        description: "Existing product slug; used only for the branch guard"
         required: true
         type: string
 
 permissions:
   contents: read
 
-concurrency:
-  group: factory-msix-export-app
-  cancel-in-progress: false
-
 jobs:
-  build:
+  local-operator-hold:
     runs-on: windows-latest
-    timeout-minutes: 35
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,29 +30,10 @@ jobs:
           python-version: "3.12"
       - name: Reject manual dispatch outside isolated work branches
         run: python tools/msix_export_ref_guard.py
-      - name: Select exactly one product from the complete push range
-        id: pick
-        env:
-          EXPLICIT_SLUG: ${{ inputs.slug }}
-          PUSH_BEFORE: ${{ github.event.before }}
-        run: python tools/msix_push_product.py
-      - name: Run factory regression tests
-        if: steps.pick.outputs.ready == 'true'
-        run: python -m unittest discover -s tests -v
-      - name: Build Windows executable dependencies
-        if: steps.pick.outputs.ready == 'true'
-        run: python -m pip install --disable-pip-version-check "pyinstaller==6.16.0"
-      - name: Build MSIX on Windows with approved package identity
-        if: steps.pick.outputs.ready == 'true'
-        run: python tools/build_windows_msix.py --slug "${{ steps.pick.outputs.slug }}" --output dist/msix
-      - name: Assemble verified MSIX handoff
-        if: steps.pick.outputs.ready == 'true'
-        run: python tools/msix_handoff.py --slug "${{ steps.pick.outputs.slug }}" --msix "dist/msix/${{ steps.pick.outputs.slug }}.msix" --output dist/handoff
-      - name: Export package and checksum for Windows-all-auto
-        if: steps.pick.outputs.ready == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: factory-msix-handoff-${{ steps.pick.outputs.slug }}
-          path: dist/handoff/factory-msix-handoff/
-          if-no-files-found: error
-          retention-days: 5
+      - name: Report local operator-only Identity transport boundary
+        shell: pwsh
+        run: |
+          Write-Host "MSIX_EXPORT_HOLD=LOCAL_OPERATOR_REQUIRED"
+          Write-Host "No GitHub Secret, repository file, or GitHub Actions artifact may carry a product approved-Identity payload."
+          Write-Host "Use the local Windows operator CLI with --approved-identity-file pointing to a file outside the immutable worktree."
+          Write-Host "No product MSIX was built; no handoff artifact was uploaded; no Store action was performed."
