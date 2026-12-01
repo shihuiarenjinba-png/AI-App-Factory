@@ -118,7 +118,8 @@
         "modified_procedure_requires_resubmission": true,
         "required_resubmission_statement": "FILED UNDER REV. PROC. 2026-32, AS PROVIDED IN SECTION 6.02(2)(b) OF REV. PROC. 2026-32",
         "not_a_general_filing_extension": true,
-        "status_at_retrieval": "FILING_CUTOFF_CLOSED"
+        "status_at_retrieval": "FILING_CUTOFF_CLOSED",
+        "choice_eligibility_conditions": "The taxpayer must continue to be eligible for the automatic change procedures under section 7 or 19.01 of Rev. Proc. 2025-23, as modified by Rev. Proc. 2026-32, and must not yet have filed the timely filed (including extensions) original Federal income tax return for the year of change implementing the change."
       },
       "pending_nonautomatic_conversion": {
         "applies_to": "A taxpayer that, before 2026-09-21, properly filed Form 3115 under the non-automatic change procedures in Rev. Proc. 2015-13 for a change described in Rev. Proc. 2025-23 §§7, 19.01, or 19.03 as modified by Rev. Proc. 2026-32, and whose Form 3115 was pending with the IRS National Office on 2026-09-21.",
