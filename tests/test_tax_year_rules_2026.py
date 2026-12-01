@@ -200,7 +200,7 @@ class TaxYearReferenceFixture2026Tests(unittest.TestCase):
         self.assertIn("Form 3115 filing date", source["tax_year_basis"])
         transition = source["transition_rule"]
         self.assertEqual(transition["duplicate_copy_filed_on_or_before"], "2026-11-15")
-        self.assertEqual(transition["status_at_retrieval"], "CLOSED")
+        self.assertEqual(transition["status_at_retrieval"], "FILING_CUTOFF_CLOSED")
         self.assertTrue(transition["modified_procedure_requires_resubmission"])
         self.assertTrue(transition["not_a_general_filing_extension"])
         self.assertIn("but not both", transition["choice"])
