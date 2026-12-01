@@ -204,6 +204,11 @@ class TaxYearReferenceFixture2026Tests(unittest.TestCase):
         self.assertTrue(transition["modified_procedure_requires_resubmission"])
         self.assertTrue(transition["not_a_general_filing_extension"])
         self.assertIn("but not both", transition["choice"])
+        conditions = transition["choice_eligibility_conditions"]
+        self.assertIn("continue to be eligible", conditions)
+        self.assertIn("has not yet filed", conditions)
+        self.assertIn("timely filed (including extensions)", conditions)
+        self.assertIn("year of change", conditions)
 
         # Section 6.03 is a separate, case-dependent conversion path for
         # Form 3115 filings already pending under the non-automatic procedure.
