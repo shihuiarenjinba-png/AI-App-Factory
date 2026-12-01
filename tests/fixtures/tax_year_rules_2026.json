@@ -105,7 +105,7 @@
       "effective_from": "2026-09-05",
       "effective_through": null,
       "source_scope": "Final procedural guidance modifying Rev. Proc. 2025-23 for accounting-method changes involving research or experimental expenditures under IRC §§174 and 174A, and certain residential construction contract methods under IRC §460(e), including related §263A treatment. Applicability is filing-date and fact dependent; this is not a depreciation or Section 179 rate rule.",
-      "applicable_section": "Rev. Proc. 2026-32 §§3–6; modifications to Rev. Proc. 2025-23 §§7, 19.01, and 19.03; effective-date and transition provisions in §§6.01–6.02.",
+      "applicable_section": "Rev. Proc. 2026-32 §§3–6; modifications to Rev. Proc. 2025-23 §§7, 19.01, and 19.03; effective-date and transition provisions in §§6.01–6.03.",
       "status": "FINAL",
       "title": "Internal Revenue Bulletin: 2026-39; Rev. Proc. 2026-32",
       "url": "https://www.irs.gov/irb/2026-39_irb",
@@ -117,6 +117,25 @@
         "required_resubmission_statement": "FILED UNDER REV. PROC. 2026-32, AS PROVIDED IN SECTION 6.02(2)(b) OF REV. PROC. 2026-32",
         "not_a_general_filing_extension": true,
         "status_at_retrieval": "CLOSED"
+      },
+      "pending_nonautomatic_conversion": {
+        "applies_to": "A taxpayer that, before 2026-09-21, properly filed Form 3115 under the non-automatic change procedures in Rev. Proc. 2015-13 for a change described in Rev. Proc. 2025-23 §§7, 19.01, or 19.03 as modified by Rev. Proc. 2026-32, and whose Form 3115 was pending with the IRS National Office on 2026-09-21.",
+        "conversion": "The taxpayer may choose the automatic change procedures if otherwise eligible for the applicable automatic change and Rev. Proc. 2015-13 procedures.",
+        "notification_deadline": {
+          "rule": "Notify the National Office contact before the later of 2026-10-21 or issuance of the letter ruling.",
+          "fixed_date": "2026-10-21",
+          "deadline_basis": "Case-specific; the later of the fixed date and the letter-ruling issuance date.",
+          "status_at_retrieval": "CASE_DEPENDENT"
+        },
+        "resubmission": {
+          "required": true,
+          "deadline": "Earlier of 30 calendar days after the National Office acknowledgement letter or the deadline for the duplicate copy under Rev. Proc. 2015-13 §6.03(1)(a)(i)(B).",
+          "acknowledgement_letter_must_be_attached": true,
+          "original_form_3115_deadline_extended": false
+        },
+        "prior_five_year_change_rule": "The earlier non-automatic Form 3115 is disregarded for the prior-five-year change rules if the taxpayer converts under §6.03.",
+        "applicable_section": "Rev. Proc. 2026-32 §6.03(1)–(4)",
+        "not_a_general_filing_extension": true
       }
     }
   },
