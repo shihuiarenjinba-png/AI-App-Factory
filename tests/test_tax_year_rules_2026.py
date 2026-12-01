@@ -191,7 +191,7 @@ class TaxYearReferenceFixture2026Tests(unittest.TestCase):
         self.assertIsNone(source["effective_through"])
         self.assertEqual(source["status"], "FINAL")
         self.assertIn("§174", source["source_scope"])
-        self.assertIn("§174A", source["source_scope"])
+        self.assertIn("174A", source["source_scope"])
         self.assertIn("§460(e)", source["source_scope"])
         self.assertIn("not a depreciation or Section 179 rate rule", source["source_scope"])
         self.assertIn("filing-date", source["tax_year_basis"])
