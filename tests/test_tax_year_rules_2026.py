@@ -206,7 +206,7 @@ class TaxYearReferenceFixture2026Tests(unittest.TestCase):
         self.assertIn("but not both", transition["choice"])
         conditions = transition["choice_eligibility_conditions"]
         self.assertIn("continue to be eligible", conditions)
-        self.assertIn("has not yet filed", conditions)
+        self.assertIn("must not yet have filed", conditions)
         self.assertIn("timely filed (including extensions)", conditions)
         self.assertIn("year of change", conditions)
 
