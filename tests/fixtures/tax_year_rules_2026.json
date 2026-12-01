@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "fixture_id": "jp-us-asset-tax-year-2026",
-  "retrieved_on": "2026-11-26",
+  "retrieved_on": "2026-12-01",
   "source_registry": {
     "irs.rev-proc-2025-32": {
       "source_id": "irs.rev-proc-2025-32",
@@ -94,6 +94,30 @@
       "status": "FINAL",
       "title": "No.2100 減価償却のあらまし",
       "url": "https://www.nta.go.jp/taxes/shiraberu/taxanswer/shotoku/2100.htm"
+    },
+    "irs.rev-proc-2026-32": {
+      "source_id": "irs.rev-proc-2026-32",
+      "jurisdiction": "US-FEDERAL",
+      "tax_year": 2026,
+      "tax_year_basis": "2026 reference-inventory index only; applicability depends on the Form 3115 filing date and the underlying method-change facts, not a universal 2026 depreciation rule.",
+      "source_revision_year": 2026,
+      "published_at": "2026-09-21",
+      "effective_from": "2026-09-05",
+      "effective_through": null,
+      "source_scope": "Final procedural guidance modifying Rev. Proc. 2025-23 for accounting-method changes involving research or experimental expenditures under IRC §§174 and 174A, and certain residential construction contract methods under IRC §460(e), including related §263A treatment. Applicability is filing-date and fact dependent; this is not a depreciation or Section 179 rate rule.",
+      "applicable_section": "Rev. Proc. 2026-32 §§3–6; modifications to Rev. Proc. 2025-23 §§7, 19.01, and 19.03; effective-date and transition provisions in §§6.01–6.02.",
+      "status": "FINAL",
+      "title": "Internal Revenue Bulletin: 2026-39; Rev. Proc. 2026-32",
+      "url": "https://www.irs.gov/irb/2026-39_irb",
+      "transition_rule": {
+        "duplicate_copy_filed_on_or_before": "2026-11-15",
+        "applies_to": "A properly filed duplicate copy of Form 3115 on or before this date for a method change described in Rev. Proc. 2025-23 §7 or §19.01 before modification by Rev. Proc. 2026-32.",
+        "choice": "An eligible taxpayer may implement under either the pre-modification or modified procedure, but not both.",
+        "modified_procedure_requires_resubmission": true,
+        "required_resubmission_statement": "FILED UNDER REV. PROC. 2026-32, AS PROVIDED IN SECTION 6.02(2)(b) OF REV. PROC. 2026-32",
+        "not_a_general_filing_extension": true,
+        "status_at_retrieval": "CLOSED"
+      }
     }
   },
   "status": "REFERENCE_ONLY_REVIEW_REQUIRED",
