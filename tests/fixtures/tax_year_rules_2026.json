@@ -35,7 +35,9 @@
         "filename": "p946--2025.pdf",
         "directory_url": "https://www.irs.gov/downloads/irs-prior",
         "note": "Directory timestamp is retrieval metadata only; it is not an official publication date."
-      }
+      },
+      "document_cover_date": "2026-03-13",
+      "document_date_type": "Date printed on the official PDF cover; retained separately from published_at because the IRS HTML page does not expose a publication-date field."
     },
     "irs.form4562-2026-draft": {
       "source_id": "irs.form4562-2026-draft",
