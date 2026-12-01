@@ -113,6 +113,9 @@ class TaxYearReferenceFixture2026Tests(unittest.TestCase):
         self.assertEqual(pub["source_revision_year"], 2025)
         self.assertIsNone(pub["published_at"])
         self.assertEqual(pub["retrieval_metadata"]["downloads_directory_date"], "2026-03-13")
+        self.assertEqual(pub["document_cover_date"], "2026-03-13")
+        self.assertIn("date printed on the official PDF cover", pub["document_date_type"])
+        self.assertIsNone(pub["published_at"])
         nta = FIXTURE["source_registry"]["nta.no2100-2026"]
         self.assertEqual(nta["source_revision_year"], 2026)
         self.assertEqual(nta["source_as_of_date"], "2026-04-01")
