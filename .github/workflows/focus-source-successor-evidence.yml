@@ -1,0 +1,204 @@
+name: Focus current-source pre-Identity EXE and GUI evidence
+
+on:
+  pull_request:
+    paths:
+      - 'products/focus-session-desk/store/approved-identity.json'
+      - '.github/workflows/focus-source-successor-evidence.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  ubuntu-exact-head:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      EXPECTED_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+      BASE_SOURCE_SHA: b6b69464a9c7450489338bc7542fd22cf190ed42
+    steps:
+      - name: Checkout exact successor source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact source and narrow diff
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$EXPECTED_SOURCE_SHA"
+          test ! -e products/focus-session-desk/store/approved-identity.json
+          mapfile -t changed < <(git diff --name-status "$BASE_SOURCE_SHA...HEAD" | sort)
+          expected=$'A\t.github/workflows/focus-source-successor-evidence.yml'
+          expected2=$'D\tproducts/focus-session-desk/store/approved-identity.json'
+          test "${#changed[@]}" -eq 2
+          printf '%s\n' "${changed[@]}" | grep -Fx "$expected"
+          printf '%s\n' "${changed[@]}" | grep -Fx "$expected2"
+          declare -A expected_blobs=(
+            ["products/focus-session-desk/main.py"]="8b8ac668cb63a4d33d6614f91f7a280bc7e5b296"
+            ["products/focus-session-desk/manifest.json"]="841a4b3757e7769a8fe3a9753b1442632f49ac31"
+            ["products/focus-session-desk/tests/test_smoke.py"]="9ecf1709a7354c23f2d1e7992511d904055281f0"
+            ["products/focus-session-desk/tests/test_store_assets.py"]="55abfb3793c9026f4b726780061753d1229762c2"
+            ["products/focus-session-desk/tests/windows_exe_gui_smoke.py"]="2737fc262c03e52616aff6a6bc8346662808adf3"
+            ["products/focus-session-desk/store/assets/StoreLogo.png"]="8017427aabf0e30168a88353588dc2ffdc2cba6d"
+            ["products/focus-session-desk/store/assets/Square150.png"]="c6060306f202b662831039b95b1352689da023c7"
+            ["products/focus-session-desk/store/assets/Square44.png"]="466a795ea01e34a28ac1db9aa7dcf3308464dbd0"
+          )
+          for path in "${!expected_blobs[@]}"; do
+            actual_blob="$(git rev-parse "HEAD:$path")"
+            test "$actual_blob" = "${expected_blobs[$path]}"
+          done
+          test -z "$(git status --porcelain)"
+          echo "EXACT_SOURCE_SHA=$actual"
+          echo "PRODUCT_PAYLOAD_PRESERVATION=PASS"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run complete Factory unit suite on exact source
+        run: python -m unittest discover -s tests -v
+      - name: Run Focus product and PNG tests on exact source
+        run: python -m unittest discover -s products/focus-session-desk/tests -v
+      - name: Compile and simulate Factory contracts
+        run: |
+          python -m py_compile factory.py scripts/simulate_clock.py
+          python scripts/simulate_clock.py
+
+  windows-exact-head-exe-gui:
+    needs: ubuntu-exact-head
+    runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      EXPECTED_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+      SOURCE_BRANCH: ${{ github.event.pull_request.head.ref }}
+    steps:
+      - name: Checkout exact successor source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact source, branch and preserved product bytes
+        shell: pwsh
+        run: |
+          $actual = (git rev-parse HEAD).Trim()
+          if ($actual -ne $env:EXPECTED_SOURCE_SHA) { throw "Source SHA mismatch: $actual" }
+          if (Test-Path "products/focus-session-desk/store/approved-identity.json") { throw "Stale approved Identity must not be present" }
+          git fetch origin "$($env:SOURCE_BRANCH):refs/remotes/origin/$($env:SOURCE_BRANCH)"
+          $tracking = (git rev-parse "refs/remotes/origin/$($env:SOURCE_BRANCH)").Trim()
+          if ($tracking -ne $actual) { throw "Origin branch does not point to exact source SHA" }
+          $expected = @{
+            "products/focus-session-desk/main.py" = "8b8ac668cb63a4d33d6614f91f7a280bc7e5b296"
+            "products/focus-session-desk/manifest.json" = "841a4b3757e7769a8fe3a9753b1442632f49ac31"
+            "products/focus-session-desk/tests/test_smoke.py" = "9ecf1709a7354c23f2d1e7992511d904055281f0"
+            "products/focus-session-desk/tests/test_store_assets.py" = "55abfb3793c9026f4b726780061753d1229762c2"
+            "products/focus-session-desk/tests/windows_exe_gui_smoke.py" = "2737fc262c03e52616aff6a6bc8346662808adf3"
+            "products/focus-session-desk/store/assets/StoreLogo.png" = "8017427aabf0e30168a88353588dc2ffdc2cba6d"
+            "products/focus-session-desk/store/assets/Square150.png" = "c6060306f202b662831039b95b1352689da023c7"
+            "products/focus-session-desk/store/assets/Square44.png" = "466a795ea01e34a28ac1db9aa7dcf3308464dbd0"
+          }
+          foreach ($path in $expected.Keys) {
+            $blob = (git rev-parse "HEAD:$($path)").Trim()
+            if ($blob -ne $expected[$path]) { throw "Protected blob changed: $path" }
+          }
+          $status = @(git status --porcelain)
+          if ($status.Count -gt 0) { throw "Checkout is not clean: $($status -join '; ')" }
+          Write-Output "exact_source_sha=$actual"
+          Write-Output "source_branch=$($env:SOURCE_BRANCH)"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run complete Factory unit suite on exact Windows source
+        run: python -m unittest discover -s tests -v
+      - name: Compile Windows Factory builders on exact source
+        run: python -m py_compile tools/build_windows_exe.py tools/preidentity_product_select.py
+      - name: Install pinned Windows EXE and GUI tools
+        run: python -m pip install --disable-pip-version-check pyinstaller==6.16.0 pywinauto==0.6.9 pillow==11.3.0
+      - name: Run Focus product and PNG tests on exact Windows source
+        run: python -m unittest discover -s products/focus-session-desk/tests -v
+      - name: Pin deterministic source request ID
+        shell: pwsh
+        run: |
+          $requestId = "app-focus-session-desk-" + $env:EXPECTED_SOURCE_SHA.Substring(0, 12)
+          "REQUEST_ID=$requestId" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          New-Item -ItemType Directory -Force -Path focus-gui-evidence | Out-Null
+          Write-Output "request_id=$requestId"
+      - name: Build real source/request-bound Windows EXE
+        shell: pwsh
+        run: |
+          python tools/build_windows_exe.py --slug focus-session-desk --expected-sha "$env:EXPECTED_SOURCE_SHA" --request-id "$env:REQUEST_ID" --source-branch "$env:SOURCE_BRANCH" --output dist/preidentity
+          if ($LASTEXITCODE -ne 0) { throw "Pre-Identity Windows EXE build failed" }
+      - name: Write deterministic QA request artifact
+        shell: pwsh
+        run: |
+          $request = [ordered]@{
+            schema_version = 1
+            request_id = $env:REQUEST_ID
+            source_repository = "shihuiarenjinba-png/AI-App-Factory"
+            source_branch = $env:SOURCE_BRANCH
+            source_sha = $env:EXPECTED_SOURCE_SHA
+            product_slug = "focus-session-desk"
+            scope = "PRE_IDENTITY_WINDOWS_EXE_QA_ONLY"
+            identity_status = "NOT_COLLECTED"
+            package_version = $null
+            msix_status = "NOT_BUILT"
+          }
+          $request | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 dist/preidentity/request.json
+      - name: Run native Windows GUI and restart smoke against the built EXE
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $env:APPDATA = Join-Path $env:RUNNER_TEMP "focus-source-successor-$env:GITHUB_RUN_ID"
+          New-Item -ItemType Directory -Force -Path $env:APPDATA | Out-Null
+          python products/focus-session-desk/tests/windows_exe_gui_smoke.py dist/preidentity/focus-session-desk.exe focus-gui-evidence
+          if ($LASTEXITCODE -ne 0) { throw "Native Windows GUI smoke failed" }
+      - name: Verify tuple and write provenance manifest
+        shell: pwsh
+        run: |
+          $exePath = "dist/preidentity/focus-session-desk.exe"
+          $requestPath = "dist/preidentity/request.json"
+          $exeReceiptPath = "dist/preidentity/exe-receipt.json"
+          $guiReceiptPath = "focus-gui-evidence/receipt.json"
+          $exeHash = (Get-FileHash $exePath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $requestHash = (Get-FileHash $requestPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $exeReceiptHash = (Get-FileHash $exeReceiptPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $guiReceiptHash = (Get-FileHash $guiReceiptPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $exeReceipt = Get-Content -Raw $exeReceiptPath | ConvertFrom-Json
+          $guiReceipt = Get-Content -Raw $guiReceiptPath | ConvertFrom-Json
+          if ($exeReceipt.source_sha -ne $env:EXPECTED_SOURCE_SHA -or $exeReceipt.request_id -ne $env:REQUEST_ID) { throw "EXE receipt tuple mismatch" }
+          if ($guiReceipt.source_sha -ne $env:EXPECTED_SOURCE_SHA -or $guiReceipt.exe_sha256 -ne $exeHash -or $guiReceipt.result -ne "PASS") { throw "Native GUI receipt tuple mismatch" }
+          $provenance = [ordered]@{
+            schema_version = 1
+            stage = "PRE_IDENTITY_WINDOWS_EXE_QA"
+            source_sha = $env:EXPECTED_SOURCE_SHA
+            source_branch = $env:SOURCE_BRANCH
+            request_id = $env:REQUEST_ID
+            request_sha256 = $requestHash
+            executable = "focus-session-desk.exe"
+            executable_sha256 = $exeHash
+            exe_receipt_sha256 = $exeReceiptHash
+            native_gui_receipt_sha256 = $guiReceiptHash
+            native_gui_result = $guiReceipt.result
+            official_identity_status = "NOT_COLLECTED"
+            package_version_status = "UNAVAILABLE"
+            msix_status = "NOT_BUILT"
+          }
+          $provenance | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 dist/preidentity/provenance.json
+          Write-Output "source_sha=$($env:EXPECTED_SOURCE_SHA)"
+          Write-Output "request_id=$($env:REQUEST_ID)"
+          Write-Output "request_sha256=$requestHash"
+          Write-Output "exe_sha256=$exeHash"
+          Write-Output "exe_receipt_sha256=$exeReceiptHash"
+          Write-Output "native_gui_receipt_sha256=$guiReceiptHash"
+      - name: Upload source/request/EXE and native GUI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: focus-preidentity-source-evidence-${{ github.event.pull_request.head.sha }}
+          path: |
+            dist/preidentity/
+            focus-gui-evidence/
+          if-no-files-found: warn
+          retention-days: 30
