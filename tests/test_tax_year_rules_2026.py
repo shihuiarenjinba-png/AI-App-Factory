@@ -11,7 +11,7 @@ FIXTURE = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
 class TaxYearReferenceFixture2026Tests(unittest.TestCase):
     def test_fixture_is_reference_only_and_review_required(self):
         self.assertEqual(FIXTURE["fixture_id"], "jp-us-asset-tax-year-2026")
-        self.assertEqual(FIXTURE["retrieved_on"], "2026-11-26")
+        self.assertEqual(FIXTURE["retrieved_on"], "2026-12-01")
         self.assertEqual(FIXTURE["status"], "REFERENCE_ONLY_REVIEW_REQUIRED")
         self.assertIs(FIXTURE["auto_apply"], False)
         self.assertIs(FIXTURE["product_code_consumption"], False)
@@ -113,6 +113,9 @@ class TaxYearReferenceFixture2026Tests(unittest.TestCase):
         self.assertEqual(pub["source_revision_year"], 2025)
         self.assertIsNone(pub["published_at"])
         self.assertEqual(pub["retrieval_metadata"]["downloads_directory_date"], "2026-03-13")
+        self.assertEqual(pub["document_cover_date"], "2026-03-13")
+        self.assertIn("Date printed on the official PDF cover", pub["document_date_type"])
+        self.assertIsNone(pub["published_at"])
         nta = FIXTURE["source_registry"]["nta.no2100-2026"]
         self.assertEqual(nta["source_revision_year"], 2026)
         self.assertEqual(nta["source_as_of_date"], "2026-04-01")
@@ -178,6 +181,55 @@ class TaxYearReferenceFixture2026Tests(unittest.TestCase):
         self.assertEqual(guard["currency_by_jurisdiction"]["JP-INDIVIDUAL-INCOME-TAX"], "JPY")
         self.assertIn("not state sales tax", FIXTURE["jurisdictions"]["US-FEDERAL"]["tax_scope"])
         self.assertIn("individual income tax", FIXTURE["jurisdictions"]["JP-INDIVIDUAL-INCOME-TAX"]["tax_scope"])
+
+
+    def test_irs_rev_proc_2026_32_is_procedural_not_a_depreciation_rule(self):
+        source_id = "irs.rev-proc-2026-32"
+        source = FIXTURE["source_registry"][source_id]
+        self.assertEqual(source["jurisdiction"], "US-FEDERAL")
+        self.assertEqual(source["tax_year"], 2026)
+        self.assertEqual(source["source_revision_year"], 2026)
+        self.assertEqual(source["published_at"], "2026-09-21")
+        self.assertEqual(source["effective_from"], "2026-09-05")
+        self.assertIsNone(source["effective_through"])
+        self.assertEqual(source["status"], "FINAL")
+        self.assertIn("§174", source["source_scope"])
+        self.assertIn("174A", source["source_scope"])
+        self.assertIn("§460(e)", source["source_scope"])
+        self.assertIn("not a depreciation or Section 179 rate rule", source["source_scope"])
+        self.assertIn("Form 3115 filing date", source["tax_year_basis"])
+        transition = source["transition_rule"]
+        self.assertEqual(transition["duplicate_copy_filed_on_or_before"], "2026-11-15")
+        self.assertEqual(transition["status_at_retrieval"], "FILING_CUTOFF_CLOSED")
+        self.assertTrue(transition["modified_procedure_requires_resubmission"])
+        self.assertTrue(transition["not_a_general_filing_extension"])
+        self.assertIn("but not both", transition["choice"])
+
+        # Section 6.03 is a separate, case-dependent conversion path for
+        # Form 3115 filings already pending under the non-automatic procedure.
+        pending = source["pending_nonautomatic_conversion"]
+        self.assertIn("before 2026-09-21", pending["applies_to"])
+        self.assertIn("pending with the IRS National Office on 2026-09-21", pending["applies_to"])
+        self.assertIn("if otherwise eligible", pending["conversion"])
+        deadline = pending["notification_deadline"]
+        self.assertEqual(deadline["fixed_date"], "2026-10-21")
+        self.assertEqual(deadline["status_at_retrieval"], "CASE_DEPENDENT")
+        self.assertIn("later of", deadline["rule"])
+        resubmission = pending["resubmission"]
+        self.assertTrue(resubmission["required"])
+        self.assertTrue(resubmission["acknowledgement_letter_must_be_attached"])
+        self.assertFalse(resubmission["original_form_3115_deadline_extended"])
+        self.assertIn("30 calendar days", resubmission["deadline"])
+        self.assertTrue(pending["not_a_general_filing_extension"])
+        self.assertIn("§6.03", pending["applicable_section"])
+
+        used_source_ids = {
+            rule["source_id"]
+            for section in FIXTURE["jurisdictions"].values()
+            for rule in section["rules"]
+        }
+        self.assertNotIn(source_id, used_source_ids)
+        self.assertEqual(len(FIXTURE["jurisdictions"]["US-FEDERAL"]["rules"]), 2)
 
 
 if __name__ == "__main__":

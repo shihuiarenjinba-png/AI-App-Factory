@@ -16,9 +16,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      EXPECTED_SOURCE_SHA: ${{ github.event.pull_request.base.sha || '75f247f85b9540be4c752fbfc9063f5310d5ccc9' }}
+      EXPECTED_SOURCE_SHA: 75f247f85b9540be4c752fbfc9063f5310d5ccc9
       EXPECTED_QA_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-      EXPECTED_SOURCE_BRANCH: ${{ github.event.pull_request.base.ref || 'codex/app-preidentity-usjp-isolation-stack-20261126' }}
+      EXPECTED_SOURCE_BRANCH: codex/app-preidentity-usjp-isolation-stack-20261126
     steps:
       - name: Checkout QA branch at exact raw head
         uses: actions/checkout@v4
@@ -34,6 +34,7 @@ jobs:
           test "$EXPECTED_SOURCE_SHA" = "75f247f85b9540be4c752fbfc9063f5310d5ccc9"
           test "$EXPECTED_SOURCE_BRANCH" = "codex/app-preidentity-usjp-isolation-stack-20261126"
           git cat-file -e "$EXPECTED_SOURCE_SHA^{commit}"
+          git merge-base --is-ancestor "$EXPECTED_SOURCE_SHA" HEAD
           git diff --quiet "$EXPECTED_SOURCE_SHA" HEAD -- products/
           git diff --quiet "$EXPECTED_SOURCE_SHA" HEAD -- tools/
           echo "source_sha=$EXPECTED_SOURCE_SHA"
