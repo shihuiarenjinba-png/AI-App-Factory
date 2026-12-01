@@ -201,6 +201,25 @@ class TaxYearReferenceFixture2026Tests(unittest.TestCase):
         self.assertTrue(transition["modified_procedure_requires_resubmission"])
         self.assertTrue(transition["not_a_general_filing_extension"])
         self.assertIn("but not both", transition["choice"])
+
+        # Section 6.03 is a separate, case-dependent conversion path for
+        # Form 3115 filings already pending under the non-automatic procedure.
+        pending = source["pending_nonautomatic_conversion"]
+        self.assertIn("before 2026-09-21", pending["applies_to"])
+        self.assertIn("pending with the IRS National Office on 2026-09-21", pending["applies_to"])
+        self.assertIn("if otherwise eligible", pending["conversion"])
+        deadline = pending["notification_deadline"]
+        self.assertEqual(deadline["fixed_date"], "2026-10-21")
+        self.assertEqual(deadline["status_at_retrieval"], "CASE_DEPENDENT")
+        self.assertIn("later of", deadline["rule"])
+        resubmission = pending["resubmission"]
+        self.assertTrue(resubmission["required"])
+        self.assertTrue(resubmission["acknowledgement_letter_must_be_attached"])
+        self.assertFalse(resubmission["original_form_3115_deadline_extended"])
+        self.assertIn("30 calendar days", resubmission["deadline"])
+        self.assertTrue(pending["not_a_general_filing_extension"])
+        self.assertIn("§6.03", pending["applicable_section"])
+
         used_source_ids = {
             rule["source_id"]
             for section in FIXTURE["jurisdictions"].values()
