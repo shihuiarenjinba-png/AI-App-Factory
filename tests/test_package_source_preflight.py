@@ -138,6 +138,11 @@ class PackageSourcePreflightTests(unittest.TestCase):
                 self.source_branch,
             )
 
+    def test_focus_source_branch_mismatch_is_rejected(self):
+        request_id = f"app-{self.slug}-{self.source_sha[:12]}"
+        with self.assertRaisesRegex(ValueError, "source branch mismatch"):
+            inspect_source(self.root, self.slug, self.source_sha, request_id, "codex/stale-focus-source")
+
     def test_file_integrity_source_branch_mismatch_is_rejected(self):
         slug = "file-integrity-ledger"
         request_id = f"app-{slug}-{self.source_sha[:12]}"
@@ -168,6 +173,30 @@ class PackageSourcePreflightTests(unittest.TestCase):
                 "0" * 40,
                 f"app-{self.slug}-{self.source_sha[:12]}",
             )
+
+
+class PackageSourcePinContractTests(unittest.TestCase):
+    WORKFLOW = (Path(__file__).resolve().parents[1] / ".github/workflows/package-source-preflight.yml").read_text(encoding="utf-8")
+
+    def test_focus_preflight_is_pinned_to_current_pr163_source_and_request(self):
+        for value in (
+            "FOCUS_SOURCE_BRANCH: codex/app-preidentity-focus-source-successor-20261201",
+            "FOCUS_SOURCE_SHA: dd052a8bf91cb468a885f0d3109bdf86c08715b2",
+            "FOCUS_REQUEST_ID: app-focus-session-desk-dd052a8bf91c",
+            "ref: ${{ env.FOCUS_SOURCE_BRANCH }}",
+            "--expected-source-branch $env:FOCUS_SOURCE_BRANCH",
+        ):
+            with self.subTest(value=value):
+                self.assertIn(value, self.WORKFLOW)
+
+    def test_file_integrity_preflight_keeps_exact_pr160_source_and_request(self):
+        for value in (
+            "INTEGRITY_SOURCE_BRANCH: codex/integrity-pr115-consolidated-native-bom-20261130",
+            "INTEGRITY_SOURCE_SHA: 632d68e490cdc7ef4eaff90791c4411015c9d47d",
+            "INTEGRITY_REQUEST_ID: app-file-integrity-ledger-632d68e490cd",
+        ):
+            with self.subTest(value=value):
+                self.assertIn(value, self.WORKFLOW)
 
 
 if __name__ == "__main__":

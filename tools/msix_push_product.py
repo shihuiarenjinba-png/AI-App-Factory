@@ -68,6 +68,31 @@ def choose_slug(event: str, explicit_slug: str, before: str, after: str,
     return slug_from_paths(push_paths(before, after, cwd=cwd))
 
 
+def require_external_identity_file(raw_path: str, root: Path) -> Path:
+    if not isinstance(raw_path, str) or not raw_path.strip():
+        raise SelectionHold("external approved Identity file path missing; do not invent Store IDs")
+    candidate = Path(raw_path)
+    if not candidate.is_absolute():
+        raise SelectionHold("external approved Identity path must be absolute")
+    if any(part == ".." for part in candidate.parts):
+        raise SelectionHold("external approved Identity path traversal is forbidden")
+    if candidate.is_symlink() or getattr(candidate, "is_junction", lambda: False)():
+        raise SelectionHold("external approved Identity path is linked")
+    try:
+        resolved = candidate.resolve(strict=True)
+        info = resolved.stat()
+    except OSError as error:
+        raise SelectionHold("external approved Identity file is missing or inaccessible") from error
+    if not resolved.is_file() or info.st_size <= 0 or info.st_size > 65536:
+        raise SelectionHold("external approved Identity file is empty, oversized or not regular")
+    root_real = Path(root).resolve(strict=True)
+    try:
+        resolved.relative_to(root_real)
+    except ValueError:
+        return resolved
+    raise SelectionHold("external approved Identity file must be outside the repository worktree")
+
+
 def main() -> int:
     output = os.environ.get("GITHUB_OUTPUT")
     if not output:
@@ -80,8 +105,7 @@ def main() -> int:
             os.environ.get("PUSH_BEFORE", ""),
             os.environ.get("GITHUB_SHA", ""),
         )
-        if not (Path("products") / slug / "store" / "approved-identity.json").is_file():
-            raise SelectionHold("approved Identity absent; do not invent Store IDs")
+        require_external_identity_file(os.environ.get("APPROVED_IDENTITY_FILE", ""), Path.cwd())
     except (SelectionHold, subprocess.TimeoutExpired, OSError) as exc:
         reason = str(exc).replace("\r", " ").replace("\n", " ")[:200]
         print("MSIX_SELECTION_HOLD: " + reason)

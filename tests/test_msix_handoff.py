@@ -40,7 +40,9 @@ class FactoryTransportTests(unittest.TestCase):
     def setUp(self):
         temporary=tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.root=Path(temporary.name)
+        self.temp_root=Path(temporary.name)
+        self.root=self.temp_root/"repo"
+        self.root.mkdir()
         subprocess.run(["git","init","-q",str(self.root)],check=True)
         self.git("config","user.name","Handoff Fixture")
         self.git("config","user.email","handoff@example.invalid")
@@ -49,6 +51,7 @@ class FactoryTransportTests(unittest.TestCase):
         (self.root/"factory").mkdir()
         (self.root/"factory/config.json").write_text(json.dumps({"kind":self.kind}))
         self.prod=self.root/"products/demo-product"
+        self.tracked_identity_path=self.prod/"store/approved-identity.json"
         assets=self.prod/"store/assets"
         assets.mkdir(parents=True)
         (self.prod/"manifest.json").write_text(
@@ -61,14 +64,21 @@ class FactoryTransportTests(unittest.TestCase):
             ("Square44.png",(44,44)),
         ):
             (assets/name).write_bytes(png_bytes(*dimensions))
+        self.tracked_identity_path.write_text(
+            json.dumps({"source_sha":"0"*40,"request_id":"historical-stale-return"}),
+            encoding="utf-8",
+        )
 
         self.git("add",".")
         self.git("commit","-qm","immutable app source and Store assets")
         self.git("branch","-M","codex/handoff-fixture")
         self.source_sha=self.git("rev-parse","HEAD")
+        self.identity_path=self.temp_root/"operator"/"approved-identity.json"
+        self.identity_path.parent.mkdir(parents=True)
         self.request_id=f"app-demo-product-{self.source_sha[:12]}"
         self.approved={
             "reviewed":True,
+            "operator_verified":True,
             "source":"partner_center",
             "request_id":self.request_id,
             "product_type":"APP",
@@ -98,7 +108,7 @@ class FactoryTransportTests(unittest.TestCase):
         ).stdout.strip()
 
     def save_approved(self):
-        (self.prod/"store/approved-identity.json").write_text(
+        self.identity_path.write_text(
             json.dumps(self.approved),encoding="utf-8"
         )
 
@@ -124,7 +134,8 @@ class FactoryTransportTests(unittest.TestCase):
 
     def create(self):
         return create_handoff(
-            self.root,"demo-product",self.package,self.root/"exports",self.source_sha
+            self.root,"demo-product",self.package,self.root/"exports",self.source_sha,
+            self.identity_path,
         )
 
     def test_produces_handoff_with_actual_bytes_and_asset_hashes(self):
@@ -133,6 +144,10 @@ class FactoryTransportTests(unittest.TestCase):
         self.assertEqual(meta["status"],"QA_UNSIGNED")
         saved=self.root/"exports/factory-msix-handoff"
         self.assertEqual((saved/"package.msix").read_bytes(),self.package.read_bytes())
+        approved_bytes = self.identity_path.read_bytes()
+        self.assertEqual((saved/"approved-identity.json").read_bytes(), approved_bytes)
+        self.assertNotEqual(approved_bytes, self.tracked_identity_path.read_bytes())
+        self.assertEqual(meta["approved_identity_file_sha"], self.git("hash-object", str(self.identity_path)))
         self.assertEqual(meta["package_sha256"],hashlib.sha256(self.package.read_bytes()).hexdigest())
         expected_exe_sha=hashlib.sha256(b"windows test executable").hexdigest()
         self.assertEqual(meta["executable_sha256"],expected_exe_sha)
@@ -156,7 +171,7 @@ class FactoryTransportTests(unittest.TestCase):
             "publisher":meta["identity"]["publisher"],
             "version":meta["identity"]["version"],
         }
-        validate_app_handoff(meta,self.approved,self.source_sha,"codex/handoff-fixture",actual)
+        validate_app_handoff(meta,self.approved,self.source_sha,"codex/handoff-fixture",actual,approved_identity_bytes=approved_bytes)
         self.assertEqual(set(meta["asset_sha256"]),{"StoreLogo.png","Square150.png","Square44.png"})
 
     def test_app_handoff_rejects_missing_or_mutated_windows_intake_fields(self):
@@ -169,6 +184,7 @@ class FactoryTransportTests(unittest.TestCase):
             "publisher":meta["identity"]["publisher"],
             "version":meta["identity"]["version"],
         }
+        approved_bytes = self.identity_path.read_bytes()
         mutations={
             "product_type":"GAME",
             "source_factory":"Other-Factory",
@@ -182,17 +198,65 @@ class FactoryTransportTests(unittest.TestCase):
             "display_name":"Other Product",
             "prebuilt_exe_sha256":"0"*64,
             "package_version_gate":"HOLD",
+            "approved_identity_file_sha":"0"*40,
         }
         for field,wrong in mutations.items():
             with self.subTest(field=field):
                 changed=dict(meta)
                 changed[field]=wrong
-                with self.assertRaisesRegex(ValueError,"APP handoff field missing or mismatched"):
-                    validate_app_handoff(changed,self.approved,self.source_sha,"codex/handoff-fixture",actual)
+                expected_error = ("APP approved Identity artifact" if field == "approved_identity_file_sha"
+                                  else "APP handoff field missing or mismatched")
+                with self.assertRaisesRegex(ValueError,expected_error):
+                    validate_app_handoff(changed,self.approved,self.source_sha,"codex/handoff-fixture",actual,approved_identity_bytes=approved_bytes)
                 missing=dict(meta)
                 missing.pop(field)
-                with self.assertRaisesRegex(ValueError,"APP handoff field missing or mismatched"):
-                    validate_app_handoff(missing,self.approved,self.source_sha,"codex/handoff-fixture",actual)
+                with self.assertRaisesRegex(ValueError,expected_error):
+                    validate_app_handoff(missing,self.approved,self.source_sha,"codex/handoff-fixture",actual,approved_identity_bytes=approved_bytes)
+
+    def test_missing_modified_or_malformed_approved_identity_bundle_fails(self):
+        meta=self.create()
+        actual={
+            "package_sha256":meta["package_sha256"],
+            "package_bytes":meta["package_bytes"],
+            "executable_sha256":meta["prebuilt_exe_sha256"],
+            "name":meta["identity"]["name"],
+            "publisher":meta["identity"]["publisher"],
+            "version":meta["identity"]["version"],
+        }
+        approved_bytes=self.identity_path.read_bytes()
+        candidates=(None, approved_bytes+b" ", b"{not-json")
+        for candidate in candidates:
+            with self.subTest(candidate_type=type(candidate).__name__):
+                with self.assertRaisesRegex(ValueError,"APP approved Identity artifact"):
+                    validate_app_handoff(
+                        meta,self.approved,self.source_sha,"codex/handoff-fixture",actual,
+                        approved_identity_bytes=candidate,
+                    )
+
+    def test_operator_verified_missing_or_false_fails(self):
+        for value in ("missing", False):
+            with self.subTest(value=value):
+                if value == "missing":
+                    self.approved.pop("operator_verified", None)
+                else:
+                    self.approved["operator_verified"] = False
+                self.save_approved()
+                with self.assertRaisesRegex(ValueError,"operator_verified must be true"):
+                    self.create()
+                self.approved["operator_verified"] = True
+                self.save_approved()
+
+    def test_invalid_authoritative_version_fails(self):
+        self.approved["version"] = "1.0.0"
+        self.save_approved()
+        with self.assertRaisesRegex(ValueError,"Invalid authoritative Package Version"):
+            self.create()
+
+    def test_invalid_partner_center_evidence_fails(self):
+        self.approved["evidence_url"] = "https://partner.microsoft.com.evil.example/item"
+        self.save_approved()
+        with self.assertRaisesRegex(ValueError,"Invalid official Partner Center evidence URL"):
+            self.create()
 
     def test_source_branch_mismatch_fails(self):
         self.approved["source_branch"]="codex/another-branch"
@@ -266,9 +330,35 @@ class FactoryTransportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"stale approved Identity"):
             self.create()
 
-    def test_missing_identity_fails(self):
-        (self.prod/"store/approved-identity.json").unlink()
-        with self.assertRaisesRegex(ValueError,"Identity missing"):
+    def test_missing_external_identity_fails(self):
+        self.identity_path.unlink()
+        with self.assertRaisesRegex(ValueError,"external approved Identity file is missing"):
+            self.create()
+
+    def test_external_identity_inside_repository_fails(self):
+        inside=self.root/"operator-identity.json"
+        inside.write_bytes(self.identity_path.read_bytes())
+        with self.assertRaisesRegex(ValueError,"outside the repository worktree"):
+            create_handoff(self.root,"demo-product",self.package,self.root/"exports",self.source_sha,inside)
+
+    def test_external_identity_path_traversal_fails(self):
+        traversed=self.temp_root/".."/"operator"/"approved-identity.json"
+        with self.assertRaisesRegex(ValueError,"path traversal"):
+            create_handoff(self.root,"demo-product",self.package,self.root/"exports",self.source_sha,traversed)
+
+    def test_external_identity_symlink_fails(self):
+        link=self.temp_root/"operator-link.json"
+        try:
+            link.symlink_to(self.identity_path)
+        except OSError:
+            self.skipTest("symlink creation is unavailable on this runner")
+        self.addCleanup(lambda: link.unlink(missing_ok=True))
+        with self.assertRaisesRegex(ValueError,"symlink or junction"):
+            create_handoff(self.root,"demo-product",self.package,self.root/"exports",self.source_sha,link)
+
+    def test_external_identity_duplicate_keys_fails(self):
+        self.identity_path.write_bytes(b'{"source_sha":"a","source_sha":"b"}')
+        with self.assertRaisesRegex(ValueError,"duplicate keys"):
             self.create()
 
     def test_msix_store_asset_mismatch_fails(self):

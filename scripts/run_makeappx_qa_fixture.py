@@ -99,6 +99,7 @@ def run_fixture(output_dir: Path) -> dict:
         identity = {
             "schema_version": "1.0",
             "reviewed": True,
+            "operator_verified": True,
             "source": "partner_center",
             "request_id": f"app-demo-product-{source_sha[:12]}",
             "product_type": "APP",
@@ -118,12 +119,14 @@ def run_fixture(output_dir: Path) -> dict:
             "display_name": "Package Preflight QA Fixture",
             "publisher_display_name": "QA Fixture Only",
         }
-        (product / "store" / "approved-identity.json").write_text(
+        identity_path = Path(temp) / "operator" / "approved-identity.json"
+        identity_path.parent.mkdir(parents=True)
+        identity_path.write_text(
             json.dumps(identity, ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
 
-        msix_path = build(root, "demo-product", output_dir)
+        msix_path = build(root, "demo-product", output_dir, identity_path)
         with zipfile.ZipFile(msix_path) as archive:
             names = set(archive.namelist())
             expected = {

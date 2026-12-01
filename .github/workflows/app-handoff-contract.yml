@@ -1,0 +1,85 @@
+name: APP approved Identity handoff contract
+
+on:
+  push:
+    branches:
+      - codex/package-preflight-pr163-pr160-producer-20261202
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ubuntu-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Assert exact raw HEAD
+        shell: bash
+        run: |
+          actual="$(git rev-parse HEAD)"
+          echo "RAW_HEAD=$actual"
+          test "$actual" = "$GITHUB_SHA"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run complete unit suite including handoff mutations
+        run: python -m unittest discover -s tests -v
+      - name: Compile Factory and package entry points
+        run: python -m py_compile factory.py tools/build_windows_msix.py tools/msix_handoff.py
+
+  windows-contracts:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Assert exact raw HEAD
+        shell: pwsh
+        run: |
+          $actual = (git rev-parse HEAD).Trim()
+          Write-Host "RAW_HEAD=$actual"
+          if ($actual -ne $env:GITHUB_SHA) { throw "Checkout is not exact pushed HEAD" }
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run complete unit and Windows contract suite
+        run: python -m unittest discover -s tests -v
+      - name: Compile Windows package and handoff entry points
+        run: python -m py_compile tools/build_windows_msix.py tools/msix_handoff.py
+
+  windows-exe-smoke:
+    needs: [ubuntu-tests, windows-contracts]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Assert exact raw HEAD
+        shell: pwsh
+        run: |
+          $actual = (git rev-parse HEAD).Trim()
+          Write-Host "RAW_HEAD=$actual"
+          if ($actual -ne $env:GITHUB_SHA) { throw "Checkout is not exact pushed HEAD" }
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned PyInstaller for QA-only PE
+        run: python -m pip install --disable-pip-version-check pyinstaller==6.16.0
+      - name: Build isolated QA-only Windows PE
+        run: python -m tools.windows_exe_build_smoke --output dist/qa-exe
+      - name: Upload QA-only PE and SHA receipt
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-handoff-contract-qa-exe-${{ github.run_id }}
+          path: dist/qa-exe/
+          if-no-files-found: error
+          retention-days: 7
