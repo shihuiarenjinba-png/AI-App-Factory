@@ -194,7 +194,7 @@ class TaxYearReferenceFixture2026Tests(unittest.TestCase):
         self.assertIn("174A", source["source_scope"])
         self.assertIn("§460(e)", source["source_scope"])
         self.assertIn("not a depreciation or Section 179 rate rule", source["source_scope"])
-        self.assertIn("filing-date", source["tax_year_basis"])
+        self.assertIn("Form 3115 filing date", source["tax_year_basis"])
         transition = source["transition_rule"]
         self.assertEqual(transition["duplicate_copy_filed_on_or_before"], "2026-11-15")
         self.assertEqual(transition["status_at_retrieval"], "CLOSED")
