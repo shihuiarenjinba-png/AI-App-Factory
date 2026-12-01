@@ -186,10 +186,25 @@ def run_case(accept):
                            "screenshot": after,
                            "scope": "arithmetic only; not a legal tax-rate assertion"}
         else:
+            result = wait_window("Tax review cancelled")
+            result_text = "\\n".join([result.window_text()] +
+                [child.window_text() for child in result.descendants()])
+            for expected in ("No calculation was opened", "Your ledger was not changed"):
+                if expected.lower() not in result_text.lower():
+                    capture("native_decline_result_mismatch")
+                    raise AssertionError(
+                        f"Native decline result missing {expected!r}: {result_text!r}")
+            decline_result_screenshot = capture("native_decline_result")
+            click_named(result, "OK")
             after = capture("native_declined_main")
             assert not any("Tax / fixed assets" in w.window_text()
                            for w in Desktop(backend="win32").windows()
                            if w.is_visible() and w.handle != main.handle)
+            decline_result = {
+                "observed_dialog": result_text,
+                "screenshot": decline_result_screenshot,
+                "scope": "No calculation opened; ledger unchanged."
+            }
         ledger_after = ledger_snapshot()
         if ledger_before["sha256"] != ledger_after["sha256"]:
             raise AssertionError("Tax review consent changed the US ledger database")
@@ -197,7 +212,8 @@ def run_case(accept):
                         "dialog_method": "native Win32 click_input, no monkeypatch",
                         "before": before, "after": after, "no_posting": True,
                         "ledger_before": ledger_before, "ledger_after": ledger_after,
-                        **({"usd_sales_tax_result": calculation} if accept else {})})
+                        **({"usd_sales_tax_result": calculation} if accept
+                            else {"decline_result": decline_result})})
     finally:
         subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"],
                        capture_output=True, text=True, timeout=15)
