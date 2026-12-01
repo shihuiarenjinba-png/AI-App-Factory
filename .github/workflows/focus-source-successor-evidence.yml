@@ -34,8 +34,8 @@ jobs:
           expected=$'A\t.github/workflows/focus-source-successor-evidence.yml'
           expected2=$'D\tproducts/focus-session-desk/store/approved-identity.json'
           test "${#changed[@]}" -eq 2
-          printf '%s\n' "\${changed[@]}" | grep -Fx "$expected"
-          printf '%s\n' "\${changed[@]}" | grep -Fx "$expected2"
+          printf '%s\n' "${changed[@]}" | grep -Fx "$expected"
+          printf '%s\n' "${changed[@]}" | grep -Fx "$expected2"
           declare -A expected_blobs=(
             ["products/focus-session-desk/main.py"]="8b8ac668cb63a4d33d6614f91f7a280bc7e5b296"
             ["products/focus-session-desk/manifest.json"]="841a4b3757e7769a8fe3a9753b1442632f49ac31"
