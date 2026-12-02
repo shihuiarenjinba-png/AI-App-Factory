@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - codex/ledger-proposal-recovery-20261109
+      - codex/00-us-jp-isolation-exact-head-20261202
   workflow_dispatch:
 
 permissions:
