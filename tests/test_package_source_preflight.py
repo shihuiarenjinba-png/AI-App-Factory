@@ -198,7 +198,6 @@ class PackageSourcePinContractTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertIn(value, self.WORKFLOW)
 
-
     def test_preflight_workflow_runs_on_this_draft_successor(self):
         for value in (
             "      - codex/package-preflight-pr163-pr160-producer-20261202",
