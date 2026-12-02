@@ -5,6 +5,9 @@ on:
     branches:
       - codex/ledger-proposal-recovery-20261109
       - codex/00-us-jp-isolation-exact-head-20261202
+  pull_request:
+    branches:
+      - codex/ledger-proposal-recovery-20261109
   workflow_dispatch:
 
 permissions:
@@ -18,13 +21,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - name: Assert exact pushed HEAD
+      - name: Assert exact checked-out HEAD
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         shell: bash
         run: |
           actual="$(git rev-parse HEAD)"
           echo "RAW_HEAD=$actual"
-          test "$actual" = "$GITHUB_SHA"
+          test "$actual" = "$EXPECTED_HEAD"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -47,13 +53,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - name: Assert exact pushed HEAD
+      - name: Assert exact checked-out HEAD
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         shell: pwsh
         run: |
           $actual = (git rev-parse HEAD).Trim()
           Write-Host "RAW_HEAD=$actual"
-          if ($actual -ne $env:GITHUB_SHA) { throw "Checkout is not the exact pushed HEAD" }
+          if ($actual -ne $env:EXPECTED_HEAD) { throw "Checkout is not the exact requested HEAD" }
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -68,13 +77,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - name: Assert exact pushed HEAD
+      - name: Assert exact checked-out HEAD
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         shell: pwsh
         run: |
           $actual = (git rev-parse HEAD).Trim()
           Write-Host "RAW_HEAD=$actual"
-          if ($actual -ne $env:GITHUB_SHA) { throw "Checkout is not the exact pushed HEAD" }
+          if ($actual -ne $env:EXPECTED_HEAD) { throw "Checkout is not the exact requested HEAD" }
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -97,9 +109,9 @@ jobs:
     permissions:
       statuses: write
     steps:
-      - name: Publish result against the exact pushed commit
-        uses: actions/github-script@v7
+      - name: Publish result against the exact checked-out commit
         env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
           TEST_RESULT: ${{ needs.test.result }}
           WINDOWS_CONTRACTS_RESULT: ${{ needs.windows-contracts.result }}
           WINDOWS_EXE_SMOKE_RESULT: ${{ needs.windows-exe-smoke.result }}
@@ -115,9 +127,10 @@ jobs:
             await github.rest.repos.createCommitStatus({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              sha: context.sha,
+              sha: process.env.EXPECTED_HEAD,
               state: success ? "success" : "failure",
               context: "us-jp-isolation-raw-head",
               description: success ? "All exact-HEAD jobs passed" : `Exact-HEAD jobs: ${summary}`,
               target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
             });
+        uses: actions/github-script@v7
