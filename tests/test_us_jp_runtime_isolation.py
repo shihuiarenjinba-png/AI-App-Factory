@@ -55,7 +55,9 @@ class USJPRuntimeIsolationTests(unittest.TestCase):
                     self.assertEqual(len(store.rows()), 1)
                     self.assertEqual(store.rows()[0]["amount_cents"], 12500)
                 finally:
-                    store.conn.close()
+                    # Use the public Store lifecycle API; this must release the
+                    # SQLite handle before TemporaryDirectory cleanup on Windows.
+                    store.close()
 
             self.assertEqual(jp_db.read_bytes(), before, "US write changed JP database")
             self.assertEqual(
