@@ -189,11 +189,20 @@ class PackageSourcePinContractTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertIn(value, self.WORKFLOW)
 
-    def test_file_integrity_preflight_keeps_exact_pr160_source_and_request(self):
+    def test_file_integrity_preflight_pins_canonical_pr164_source_and_request(self):
         for value in (
-            "INTEGRITY_SOURCE_BRANCH: codex/integrity-pr115-consolidated-native-bom-20261130",
-            "INTEGRITY_SOURCE_SHA: 632d68e490cdc7ef4eaff90791c4411015c9d47d",
-            "INTEGRITY_REQUEST_ID: app-file-integrity-ledger-632d68e490cd",
+            "INTEGRITY_SOURCE_BRANCH: codex/integrity-pr160-native-missing-button-csv-20261201",
+            "INTEGRITY_SOURCE_SHA: c9b0705b44ecd7fde02e52ea0e225f3a8fd41865",
+            "INTEGRITY_REQUEST_ID: app-file-integrity-ledger-c9b0705b44ec",
+        ):
+            with self.subTest(value=value):
+                self.assertIn(value, self.WORKFLOW)
+
+
+    def test_preflight_workflow_runs_on_this_draft_successor(self):
+        for value in (
+            "      - codex/package-preflight-pr163-pr160-producer-20261202",
+            "      - codex/package-preflight-pr164-canonical-source-20261202",
         ):
             with self.subTest(value=value):
                 self.assertIn(value, self.WORKFLOW)
