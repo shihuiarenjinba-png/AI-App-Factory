@@ -6,6 +6,7 @@ on:
       - codex/app-preidentity-usjp-isolation-stack-20261126
       - codex/app-preidentity-package-preflight-20261126
       - codex/package-preflight-pr160-source-20261201
+      - codex/package-preflight-pr163-pr160-producer-20261202
     paths:
       - 'tools/build_windows_msix.py'
       - 'tests/test_build_windows_msix.py'
@@ -24,6 +25,7 @@ on:
   push:
     branches:
       - codex/package-preflight-pr163-pr160-producer-20261202
+      - codex/package-preflight-pr164-canonical-source-20261202
   workflow_dispatch:
 
 permissions:
@@ -35,10 +37,10 @@ jobs:
     env:
       FOCUS_SOURCE_BRANCH: codex/app-preidentity-focus-source-successor-20261201
       FOCUS_SOURCE_SHA: dd052a8bf91cb468a885f0d3109bdf86c08715b2
-      INTEGRITY_SOURCE_BRANCH: codex/integrity-pr115-consolidated-native-bom-20261130
-      INTEGRITY_SOURCE_SHA: 632d68e490cdc7ef4eaff90791c4411015c9d47d
+      INTEGRITY_SOURCE_BRANCH: codex/integrity-pr160-native-missing-button-csv-20261201
+      INTEGRITY_SOURCE_SHA: c9b0705b44ecd7fde02e52ea0e225f3a8fd41865
       FOCUS_REQUEST_ID: app-focus-session-desk-dd052a8bf91c
-      INTEGRITY_REQUEST_ID: app-file-integrity-ledger-632d68e490cd
+      INTEGRITY_REQUEST_ID: app-file-integrity-ledger-c9b0705b44ec
     steps:
       - name: Checkout QA PR raw head
         uses: actions/checkout@v4
