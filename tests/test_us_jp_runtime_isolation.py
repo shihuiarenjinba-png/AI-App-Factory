@@ -33,9 +33,16 @@ class USJPRuntimeIsolationTests(unittest.TestCase):
             jp = base / "JPFreelanceLedger"
             jp.mkdir()
             jp_db = jp / "books.sqlite3"
-            with sqlite3.connect(jp_db) as connection:
-                connection.execute("CREATE TABLE sentinel (value TEXT NOT NULL)")
-                connection.execute("INSERT INTO sentinel VALUES ('JP-KEEP')")
+            jp_connection = sqlite3.connect(jp_db)
+            try:
+                with jp_connection:
+                    jp_connection.execute("CREATE TABLE sentinel (value TEXT NOT NULL)")
+                    jp_connection.execute("INSERT INTO sentinel VALUES ('JP-KEEP')")
+            finally:
+                # sqlite3.Connection's context manager commits/rolls back but
+                # does not close the handle. Windows cannot remove the temp
+                # directory while this JP sentinel connection remains open.
+                jp_connection.close()
             before = jp_db.read_bytes()
             with patch.dict(os.environ, {"APPDATA": str(base)}):
                 store = core.Store()
