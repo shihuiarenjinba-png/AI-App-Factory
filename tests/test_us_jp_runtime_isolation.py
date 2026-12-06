@@ -33,11 +33,15 @@ class USJPRuntimeIsolationTests(unittest.TestCase):
             jp = base / "JPFreelanceLedger"
             jp.mkdir()
             jp_db = jp / "books.sqlite3"
-            with sqlite3.connect(jp_db) as connection:
+            connection = sqlite3.connect(jp_db)
+            try:
                 connection.execute("CREATE TABLE sentinel (value TEXT NOT NULL)")
                 connection.execute("INSERT INTO sentinel VALUES ('JP-KEEP')")
-            # Close the sentinel handle before Windows TemporaryDirectory cleanup;
-            # an open SQLite handle prevents rmtree on Windows (WinError 32).
+                connection.commit()
+            finally:
+                # sqlite3.Connection.__exit__ commits/rolls back but does not close.
+                # Explicit close is required before Windows TemporaryDirectory cleanup.
+                connection.close()
             before = jp_db.read_bytes()
             with patch.dict(os.environ, {"APPDATA": str(base)}):
                 store = core.Store()
