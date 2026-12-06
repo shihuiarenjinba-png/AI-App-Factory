@@ -36,6 +36,8 @@ class USJPRuntimeIsolationTests(unittest.TestCase):
             with sqlite3.connect(jp_db) as connection:
                 connection.execute("CREATE TABLE sentinel (value TEXT NOT NULL)")
                 connection.execute("INSERT INTO sentinel VALUES ('JP-KEEP')")
+            # Close the sentinel handle before Windows TemporaryDirectory cleanup;
+            # an open SQLite handle prevents rmtree on Windows (WinError 32).
             before = jp_db.read_bytes()
             with patch.dict(os.environ, {"APPDATA": str(base)}):
                 store = core.Store()
@@ -48,7 +50,10 @@ class USJPRuntimeIsolationTests(unittest.TestCase):
                 finally:
                     store.conn.close()
             self.assertEqual(jp_db.read_bytes(), before, "US write changed JP database")
-            self.assertEqual([p.name for p in base.iterdir()], ["JPFreelanceLedger", "USFreelanceLedger"])
+            self.assertEqual(
+                sorted(p.name for p in base.iterdir()),
+                ["JPFreelanceLedger", "USFreelanceLedger"],
+            )
 
     def test_us_default_path_cannot_fall_back_to_jp_directory(self):
         core = load_us_core()
