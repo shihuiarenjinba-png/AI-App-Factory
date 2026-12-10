@@ -34,7 +34,7 @@ jobs:
           actual="$(git rev-parse HEAD)"
           test "$actual" = "$EXPECTED_HEAD"
           mapfile -t changed < <(git diff --name-only "$BASE_HEAD...HEAD" | sort)
-          expected=("".github/workflows/focus-identity-producer-contract.yml" "tests/test_build_windows_msix.py" "tests/test_msix_handoff.py" "tools/build_windows_msix.py" "tools/msix_handoff.py")
+          expected=( ".github/workflows/focus-identity-producer-contract.yml" "tests/test_build_windows_msix.py" "tests/test_msix_handoff.py" "tools/build_windows_msix.py" "tools/msix_handoff.py" )
           test "${#changed[@]}" -eq "${#expected[@]}"
           for path in "${expected[@]}"; do printf '%s\n' "${changed[@]}" | grep -Fx "$path"; done
           echo "RAW_HEAD=$actual"
