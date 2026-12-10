@@ -1,0 +1,82 @@
+name: Focus external Identity producer contract
+on:
+  pull_request:
+    branches:
+      - codex/app-preidentity-focus-source-successor-20261201
+    paths:
+      - "tools/build_windows_msix.py"
+      - "tools/msix_handoff.py"
+      - "tests/test_build_windows_msix.py"
+      - "tests/test_msix_handoff.py"
+      - ".github/workflows/focus-identity-producer-contract.yml"
+  push:
+    branches:
+      - codex/focus-identity-producer-contract-20261210
+permissions:
+  contents: read
+jobs:
+  ubuntu-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Assert exact source and narrow producer-only diff
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          BASE_HEAD: dd052a8bf91cb468a885f0d3109bdf86c08715b2
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$EXPECTED_HEAD"
+          mapfile -t changed < <(git diff --name-only "$BASE_HEAD...HEAD" | sort)
+          expected=( ".github/workflows/focus-identity-producer-contract.yml" "tests/test_build_windows_msix.py" "tests/test_msix_handoff.py" "tools/build_windows_msix.py" "tools/msix_handoff.py" )
+          test "${#changed[@]}" -eq "${#expected[@]}"
+          for path in "${expected[@]}"; do printf '%s\n' "${changed[@]}" | grep -Fx "$path"; done
+          echo "RAW_HEAD=$actual"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run complete Factory suite
+        run: python -m unittest discover -s tests -v
+      - name: Compile handoff producer and consumer
+        run: python -m py_compile tools/build_windows_msix.py tools/msix_handoff.py
+  windows-contracts:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Assert exact source
+        shell: pwsh
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          $actual = (git rev-parse HEAD).Trim()
+          if ($actual -ne $env:EXPECTED_HEAD) { throw "Exact-head mismatch: $actual" }
+          Write-Output "RAW_HEAD=$actual"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run complete Factory and Windows contract suite
+        run: python -m unittest discover -s tests -v
+      - name: Compile Windows package and handoff entry points
+        run: python -m py_compile tools/build_windows_msix.py tools/msix_handoff.py
+      - name: Install pinned PyInstaller
+        run: python -m pip install --disable-pip-version-check pyinstaller==6.16.0
+      - name: Build isolated QA-only Windows PE
+        run: python -m tools.windows_exe_build_smoke --output dist/qa-exe
+      - name: Upload QA-only PE and provenance receipt
+        uses: actions/upload-artifact@v4
+        with:
+          name: focus-identity-contract-qa-pe-${{ github.run_id }}
+          path: dist/qa-exe/
+          if-no-files-found: error
+          retention-days: 7
