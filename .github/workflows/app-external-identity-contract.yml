@@ -1,4 +1,5 @@
 name: APP external Identity producer-consumer contract
+# Runs against the pushed source SHA; synthetic Identity fixtures only.
 on:
   pull_request:
     paths:
