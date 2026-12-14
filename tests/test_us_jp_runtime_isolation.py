@@ -11,6 +11,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,13 +34,12 @@ class USJPRuntimeIsolationTests(unittest.TestCase):
             jp = base / "JPFreelanceLedger"
             jp.mkdir()
             jp_db = jp / "books.sqlite3"
-            # Close the sentinel writer before the application is exercised.
-            # Keeping a sqlite3 connection open makes Windows refuse to remove
-            # TemporaryDirectory (WinError 32), even though the DB is read-only
-            # from the US application's perspective.
-            with sqlite3.connect(jp_db) as connection:
-                connection.execute("CREATE TABLE sentinel (value TEXT NOT NULL)")
-                connection.execute("INSERT INTO sentinel VALUES ('JP-KEEP')")
+            # sqlite3.Connection.__exit__ commits/rolls back but does NOT close.
+            # Explicit closing is required before Windows removes TemporaryDirectory.
+            with closing(sqlite3.connect(jp_db)) as connection:
+                with connection:
+                    connection.execute("CREATE TABLE sentinel (value TEXT NOT NULL)")
+                    connection.execute("INSERT INTO sentinel VALUES ('JP-KEEP')")
             before = jp_db.read_bytes()
             with patch.dict(os.environ, {"APPDATA": str(base)}):
                 store = core.Store()
