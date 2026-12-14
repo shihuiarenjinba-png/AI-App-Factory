@@ -33,6 +33,10 @@ class USJPRuntimeIsolationTests(unittest.TestCase):
             jp = base / "JPFreelanceLedger"
             jp.mkdir()
             jp_db = jp / "books.sqlite3"
+            # Close the sentinel writer before the application is exercised.
+            # Keeping a sqlite3 connection open makes Windows refuse to remove
+            # TemporaryDirectory (WinError 32), even though the DB is read-only
+            # from the US application's perspective.
             with sqlite3.connect(jp_db) as connection:
                 connection.execute("CREATE TABLE sentinel (value TEXT NOT NULL)")
                 connection.execute("INSERT INTO sentinel VALUES ('JP-KEEP')")
@@ -48,7 +52,10 @@ class USJPRuntimeIsolationTests(unittest.TestCase):
                 finally:
                     store.conn.close()
             self.assertEqual(jp_db.read_bytes(), before, "US write changed JP database")
-            self.assertEqual([p.name for p in base.iterdir()], ["JPFreelanceLedger", "USFreelanceLedger"])
+            self.assertEqual(
+                sorted(p.name for p in base.iterdir()),
+                ["JPFreelanceLedger", "USFreelanceLedger"],
+            )
 
     def test_us_default_path_cannot_fall_back_to_jp_directory(self):
         core = load_us_core()
