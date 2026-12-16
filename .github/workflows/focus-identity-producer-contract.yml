@@ -8,6 +8,7 @@ on:
       - "tools/msix_handoff.py"
       - "tests/test_build_windows_msix.py"
       - "tests/test_msix_handoff.py"
+      - "tests/test_msix_from_prebuilt_exe.py"
       - ".github/workflows/focus-identity-producer-contract.yml"
   push:
     branches:
@@ -24,7 +25,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Assert exact source and narrow producer-only diff
+      - name: Assert exact source and narrow producer plus prebuilt-EXE test diff
         shell: bash
         env:
           EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -34,7 +35,7 @@ jobs:
           actual="$(git rev-parse HEAD)"
           test "$actual" = "$EXPECTED_HEAD"
           mapfile -t changed < <(git diff --name-only "$BASE_HEAD...HEAD" | sort)
-          expected=( ".github/workflows/focus-identity-producer-contract.yml" "tests/test_build_windows_msix.py" "tests/test_msix_handoff.py" "tools/build_windows_msix.py" "tools/msix_handoff.py" )
+          expected=( ".github/workflows/focus-identity-producer-contract.yml" "tests/test_build_windows_msix.py" "tests/test_msix_from_prebuilt_exe.py" "tests/test_msix_handoff.py" "tools/build_windows_msix.py" "tools/msix_handoff.py" )
           test "${#changed[@]}" -eq "${#expected[@]}"
           for path in "${expected[@]}"; do printf '%s\n' "${changed[@]}" | grep -Fx "$path"; done
           echo "RAW_HEAD=$actual"
