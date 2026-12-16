@@ -128,12 +128,22 @@ def pack_with_makeappx(layout: Path, destination: Path) -> None:
                     "/p", str(destination), "/o"], check=True, timeout=180)
 
 
-def build_from_exe(root: Path, slug: str, evidence: Path, out: Path,
-                   source_sha: str, source_branch: str, request_id: str) -> dict:
+def build_from_exe(
+    root: Path,
+    slug: str,
+    evidence: Path,
+    out: Path,
+    source_sha: str,
+    source_branch: str,
+    request_id: str,
+    approved_identity_file: Path | str,
+) -> dict:
     if sys.platform != "win32":
         raise ValueError("real Windows runner required")
     root = root.resolve(strict=True)
-    product, identity = verify_inputs(root, slug)
+    product, identity, _identity_bytes = verify_inputs(
+        root, slug, approved_identity_file
+    )
     exe, exe_hash = inspect_exe_evidence(
         root, slug, evidence, source_sha, source_branch, request_id)
     if out.exists() or out.is_symlink():
@@ -188,10 +198,12 @@ def main(argv=None) -> int:
     p.add_argument("--source-sha", required=True)
     p.add_argument("--source-branch", required=True)
     p.add_argument("--request-id", required=True)
+    p.add_argument("--approved-identity-file", required=True, type=Path)
     args = p.parse_args(argv)
     try:
         print(json.dumps(build_from_exe(args.root, args.slug, args.exe_evidence,
-              args.output, args.source_sha, args.source_branch, args.request_id),
+              args.output, args.source_sha, args.source_branch, args.request_id,
+              args.approved_identity_file),
               ensure_ascii=False, sort_keys=True))
         return 0
     except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError,
