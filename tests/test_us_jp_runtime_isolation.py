@@ -5,6 +5,7 @@ and neither normal transactions nor review-only tax calculations may modify
 a separate JP sentinel database. This does not replace Windows GUI smoke.
 """
 import importlib.util
+from contextlib import closing
 import os
 from pathlib import Path
 import sqlite3
