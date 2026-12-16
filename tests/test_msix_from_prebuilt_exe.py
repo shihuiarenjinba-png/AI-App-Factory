@@ -60,6 +60,9 @@ class PinnedExeMsixTests(unittest.TestCase):
             '{"kind":"app","slug":"example-tool","entry":"main.py"}', encoding="utf-8"
         )
         (self.product / "main.py").write_text("print('hello')\n", encoding="utf-8")
+        (self.product / "tests" / "test_smoke.py").write_text(
+            "def test_smoke(): assert True\\n", encoding="utf-8"
+        )
         assets = self.product / "store" / "assets"
         assets.mkdir(parents=True)
         for name, dimensions in (
