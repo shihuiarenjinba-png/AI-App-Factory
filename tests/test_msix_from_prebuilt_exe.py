@@ -11,7 +11,6 @@ import zipfile
 import zlib
 
 from tools.build_windows_exe import build_exe
-from tools.build_windows_msix import verify_inputs
 from tools.build_windows_msix_from_exe import (
     build_from_exe,
     inspect_exe_evidence,
@@ -128,11 +127,6 @@ class PinnedExeMsixTests(unittest.TestCase):
             encoding="utf-8",
         )
 
-    def verify_external_identity(self, root, slug):
-        # build_from_exe deliberately exposes no alternate Identity source;
-        # inject only a temporary synthetic file while exercising the real validator.
-        return verify_inputs(root, slug, self.identity_path)
-
     @staticmethod
     def fake_exe(source, slug, work, root):
         dest = work / "dist"
@@ -151,9 +145,6 @@ class PinnedExeMsixTests(unittest.TestCase):
         with patch("tools.build_windows_msix_from_exe.sys.platform", "win32"), patch(
             "tools.build_windows_msix_from_exe.pack_with_makeappx",
             side_effect=self.fake_makeappx,
-        ), patch(
-            "tools.build_windows_msix_from_exe.verify_inputs",
-            side_effect=self.verify_external_identity,
         ):
             return build_from_exe(
                 self.root,
@@ -163,6 +154,7 @@ class PinnedExeMsixTests(unittest.TestCase):
                 self.source_sha,
                 self.branch,
                 self.request_id,
+                self.identity_path,
             )
 
     def test_prebuilt_exe_is_used_byte_for_byte_in_msix(self):
@@ -247,15 +239,12 @@ class PinnedExeMsixTests(unittest.TestCase):
         with patch("tools.build_windows_msix_from_exe.sys.platform", "win32"), patch(
             "tools.build_windows_msix_from_exe.pack_with_makeappx",
             side_effect=bad_makeappx,
-        ), patch(
-            "tools.build_windows_msix_from_exe.verify_inputs",
-            side_effect=self.verify_external_identity,
         ):
             with self.assertRaisesRegex(ValueError, "metadata"):
                 build_from_exe(
                     self.root, self.slug, self.evidence,
                     self.root / "exports" / "bad-msix",
-                    self.source_sha, self.branch, self.request_id,
+                    self.source_sha, self.branch, self.request_id, self.identity_path,
                 )
         self.assertFalse((self.root / "exports" / "bad-msix").exists())
 
