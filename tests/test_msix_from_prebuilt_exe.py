@@ -2,68 +2,133 @@
 import hashlib
 import json
 from pathlib import Path
+import struct
 import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 import zipfile
+import zlib
 
 from tools.build_windows_exe import build_exe
-from tools.build_windows_msix_from_exe import build_from_exe, inspect_exe_evidence
+from tools.build_windows_msix import verify_inputs
+from tools.build_windows_msix_from_exe import (
+    build_from_exe,
+    inspect_exe_evidence,
+)
 
-PNG = b"\x89PNG\r\n\x1a\n" + b"fixture"
-IDENTITY = {
-    "reviewed": True, "source": "partner_center", "store_id": "9PTEST123",
-    "name": "Example.Company.App", "publisher": "CN=TEST",
-    "version": "1.0.0.0", "verified_by": "local-operator",
-    "evidence_url": "https://partner.microsoft.com/dashboard/products/demo",
-}
+def png_bytes(width, height):
+    def chunk(kind, data):
+        return (
+            struct.pack(">I", len(data))
+            + kind
+            + data
+            + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+        )
+
+    raw = b"".join(b"\x00" + (b"\x00" * (width * 4)) for _ in range(height))
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", ihdr)
+        + chunk(b"IDAT", zlib.compress(raw))
+        + chunk(b"IEND", b"")
+    )
 
 
 class PinnedExeMsixTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name) / "repo"
+        self.root.mkdir()
         self.slug = "example-tool"
         self.branch = "codex/app-qa-fixture"
-        self.request_id = "app-qa-request-001"
         self.git("init", "-q", "-b", self.branch)
         self.git("config", "user.name", "CI Fixture")
         self.git("config", "user.email", "ci@example.invalid")
+
         (self.root / "factory").mkdir()
-        (self.root / "factory/config.json").write_text('{"kind":"app"}')
+        (self.root / "factory/config.json").write_text('{"kind":"app"}', encoding="utf-8")
         (self.root / "proposals").mkdir()
         (self.root / "proposals/example-tool.json").write_text(
-            '{"slug":"example-tool","title":"Example Tool"}')
+            '{"slug":"example-tool","title":"Example Tool"}', encoding="utf-8"
+        )
         self.product = self.root / "products" / self.slug
         (self.product / "tests").mkdir(parents=True)
         (self.product / "manifest.json").write_text(
-            '{"kind":"app","slug":"example-tool","entry":"main.py"}')
-        (self.product / "main.py").write_text("print('hello')\n")
-        (self.product / "tests/test_smoke.py").write_text("def test_smoke(): assert True\n")
-        self.git("add", ".")
-        self.git("commit", "-qm", "committed pre-Identity source")
+            '{"kind":"app","slug":"example-tool","entry":"main.py"}', encoding="utf-8"
+        )
+        (self.product / "main.py").write_text("print('hello')\n", encoding="utf-8")
+        assets = self.product / "store" / "assets"
+        assets.mkdir(parents=True)
+        for name, dimensions in (
+            ("StoreLogo.png", (300, 300)),
+            ("Square150.png", (150, 150)),
+            ("Square44.png", (44, 44)),
+        ):
+            (assets / name).write_bytes(png_bytes(*dimensions))
+
+        # The immutable pre-Identity source contains product code and assets only.
+        # The approved Identity is a separate synthetic operator file outside the worktree.
+        self.git("add", "factory", "proposals", "products")
+        self.git("commit", "-qm", "committed pre-Identity source and assets")
         self.source_sha = self.git("rev-parse", "HEAD")
-        self.evidence = self.root / "exports" / "preidentity"
+        self.request_id = f"app-{self.slug}-{self.source_sha[:12]}"
+        self.evidence = self.root.parent / "exports" / "preidentity"
         with patch("tools.build_windows_exe.sys.platform", "win32"), patch(
             "tools.build_windows_exe._run_pyinstaller", side_effect=self.fake_exe
         ):
             self.exe_receipt = build_exe(
-                self.root, self.slug, self.source_sha, self.evidence,
-                request_id=self.request_id)
-        store = self.product / "store"
-        (store / "assets").mkdir(parents=True)
-        (store / "approved-identity.json").write_text(json.dumps(IDENTITY))
-        for name in ("StoreLogo.png", "Square150.png", "Square44.png"):
-            (store / "assets" / name).write_bytes(PNG)
-        self.git("add", "products/example-tool/store")
-        self.git("commit", "-qm", "official Identity and approved assets return")
-        self.output = self.root / "exports" / "msix"
+                self.root,
+                self.slug,
+                self.source_sha,
+                self.evidence,
+                request_id=self.request_id,
+            )
+
+        self.identity_path = self.root.parent / "approved-identity.json"
+        self.identity = {
+            "reviewed": True,
+            "operator_verified": True,
+            "source": "partner_center",
+            "store_id": "9PTEST123",
+            "display_name": "Example Tool",
+            "name": "Example.Company.App",
+            "publisher": "CN=TEST",
+            "version": "1.0.0.0",
+            "package_version_gate": "APPROVED",
+            "verified_by": "SYNTHETIC_TEST_FIXTURE",
+            "evidence_url": "https://partner.microsoft.com/dashboard/products/demo",
+            "product_type": "APP",
+            "source_factory": "AI-App-Factory",
+            "source_repository": "shihuiarenjinba-png/AI-App-Factory",
+            "source_branch": self.branch,
+            "source_sha": self.source_sha,
+            "verified_source_sha": self.source_sha,
+            "expected_head_sha": self.source_sha,
+            "request_id": self.request_id,
+        }
+        self.write_identity()
 
     def git(self, *args):
-        return subprocess.run(["git", "-C", str(self.root), *args],
-                              check=True, capture_output=True, text=True).stdout.strip()
+        return subprocess.run(
+            ["git", "-C", str(self.root), *args],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+
+    def write_identity(self, value=None):
+        self.identity_path.write_text(
+            json.dumps(value if value is not None else self.identity),
+            encoding="utf-8",
+        )
+
+    def verify_external_identity(self, root, slug):
+        # build_from_exe deliberately exposes no alternate Identity source;
+        # inject only a temporary synthetic file while exercising the real validator.
+        return verify_inputs(root, slug, self.identity_path)
 
     @staticmethod
     def fake_exe(source, slug, work, root):
@@ -73,72 +138,94 @@ class PinnedExeMsixTests(unittest.TestCase):
 
     @staticmethod
     def fake_makeappx(layout, destination):
-        with zipfile.ZipFile(destination, "w") as z:
-            z.write(layout / "AppxManifest.xml", "AppxManifest.xml")
-            z.write(layout / "example-tool.exe", "example-tool.exe")
-            z.writestr("AppxBlockMap.xml", "<BlockMap/>")
-            z.writestr("[Content_Types].xml", "<Types/>")
+        with zipfile.ZipFile(destination, "w") as archive:
+            archive.write(layout / "AppxManifest.xml", "AppxManifest.xml")
+            archive.write(layout / "example-tool.exe", "example-tool.exe")
+            archive.writestr("AppxBlockMap.xml", "<BlockMap/>")
+            archive.writestr("[Content_Types].xml", "<Types/>")
 
     def build(self):
         with patch("tools.build_windows_msix_from_exe.sys.platform", "win32"), patch(
             "tools.build_windows_msix_from_exe.pack_with_makeappx",
-            side_effect=self.fake_makeappx
+            side_effect=self.fake_makeappx,
+        ), patch(
+            "tools.build_windows_msix_from_exe.verify_inputs",
+            side_effect=self.verify_external_identity,
         ):
             return build_from_exe(
-                self.root, self.slug, self.evidence, self.output,
-                self.source_sha, self.branch, self.request_id)
+                self.root,
+                self.slug,
+                self.evidence,
+                self.root / "exports" / "msix",
+                self.source_sha,
+                self.branch,
+                self.request_id,
+            )
 
     def test_prebuilt_exe_is_used_byte_for_byte_in_msix(self):
         result = self.build()
-        package = self.output / "example-tool.msix"
+        package = self.root / "exports" / "msix" / "example-tool.msix"
         self.assertTrue(package.is_file())
-        with zipfile.ZipFile(package) as z:
-            self.assertEqual(z.read("example-tool.exe"),
-                             (self.evidence / "example-tool.exe").read_bytes())
+        with zipfile.ZipFile(package) as archive:
+            self.assertEqual(
+                archive.read("example-tool.exe"),
+                (self.evidence / "example-tool.exe").read_bytes(),
+            )
         self.assertEqual(result["request_id"], self.request_id)
         self.assertEqual(result["source_sha"], self.source_sha)
         self.assertEqual(result["source_branch"], self.branch)
         self.assertEqual(result["executable_sha256"], self.exe_receipt["executable_sha256"])
         self.assertEqual(result["package_sha256"], hashlib.sha256(package.read_bytes()).hexdigest())
-        self.assertEqual(json.loads((self.output / "msix-build-receipt.json").read_text()), result)
+        self.assertEqual(
+            json.loads((self.root / "exports" / "msix" / "msix-build-receipt.json").read_text()),
+            result,
+        )
         self.assertEqual(result["status"], "QA_UNSIGNED")
         self.assertFalse(result["store_submitted"])
         with self.assertRaisesRegex(ValueError, "overwrite"):
             self.build()
 
     def test_wrong_request_id_blocks_package(self):
+        receipt = self.evidence / "exe-receipt.json"
+        data = json.loads(receipt.read_text())
+        data["request_id"] = "app-other-request-001"
+        receipt.write_text(json.dumps(data))
         with self.assertRaisesRegex(ValueError, "immutable contract"):
-            inspect_exe_evidence(self.root, self.slug, self.evidence,
-                                 self.source_sha, self.branch, "other-request")
+            self.build()
 
     def test_wrong_source_sha_blocks_package(self):
         with self.assertRaises(ValueError):
-            inspect_exe_evidence(self.root, self.slug, self.evidence,
-                                 "f" * 40, self.branch, self.request_id)
+            inspect_exe_evidence(
+                self.root, self.slug, self.evidence, "f" * 40, self.branch, self.request_id
+            )
 
     def test_wrong_branch_blocks_package(self):
         with self.assertRaisesRegex(ValueError, "branch"):
-            inspect_exe_evidence(self.root, self.slug, self.evidence,
-                                 self.source_sha, "codex/other-branch", self.request_id)
+            inspect_exe_evidence(
+                self.root, self.slug, self.evidence, self.source_sha,
+                "codex/other-branch", self.request_id
+            )
 
     def test_corrupted_exe_blocks_package(self):
-        exe = self.evidence / "example-tool.exe"
+        exe = self.evidence / (self.slug + ".exe")
         with exe.open("ab") as stream:
             stream.write(b"tampered")
         with self.assertRaisesRegex(ValueError, "byte size mismatch"):
             self.build()
-        self.assertFalse(self.output.exists())
+        self.assertFalse((self.root / "exports" / "msix").exists())
 
     def test_changed_app_code_after_exe_blocks_package(self):
-        (self.product / "main.py").write_text("print('changed')\n")
-        self.git("add", ".")
+        (self.product / "main.py").write_text("print('changed')\n", encoding="utf-8")
+        self.git("add", "products/example-tool/main.py")
         self.git("commit", "-qm", "changed app after EXE build")
-        with self.assertRaisesRegex(ValueError, "changed since pinned"):
-            self.build()
+        with self.assertRaisesRegex(ValueError, "APP code/proposal changed since pinned"):
+            inspect_exe_evidence(
+                self.root, self.slug, self.evidence, self.source_sha, self.branch, self.request_id
+            )
 
     def test_missing_official_identity_blocks_package(self):
-        (self.product / "store/approved-identity.json").unlink()
-        with self.assertRaisesRegex(ValueError, "Identity missing"):
+        self.identity_path.unlink()
+        with self.assertRaisesRegex(ValueError, "external approved Identity file is missing"):
             self.build()
 
     def test_missing_request_id_in_receipt_blocks_package(self):
@@ -151,16 +238,23 @@ class PinnedExeMsixTests(unittest.TestCase):
 
     def test_manifest_only_zip_is_not_a_real_msix(self):
         def bad_makeappx(layout, destination):
-            with zipfile.ZipFile(destination, "w") as z:
-                z.write(layout / "AppxManifest.xml", "AppxManifest.xml")
+            with zipfile.ZipFile(destination, "w") as archive:
+                archive.write(layout / "AppxManifest.xml", "AppxManifest.xml")
+
         with patch("tools.build_windows_msix_from_exe.sys.platform", "win32"), patch(
             "tools.build_windows_msix_from_exe.pack_with_makeappx",
-            side_effect=bad_makeappx
+            side_effect=bad_makeappx,
+        ), patch(
+            "tools.build_windows_msix_from_exe.verify_inputs",
+            side_effect=self.verify_external_identity,
         ):
             with self.assertRaisesRegex(ValueError, "metadata"):
-                build_from_exe(self.root, self.slug, self.evidence, self.output,
-                               self.source_sha, self.branch, self.request_id)
-        self.assertFalse(self.output.exists())
+                build_from_exe(
+                    self.root, self.slug, self.evidence,
+                    self.root / "exports" / "bad-msix",
+                    self.source_sha, self.branch, self.request_id,
+                )
+        self.assertFalse((self.root / "exports" / "bad-msix").exists())
 
 
 if __name__ == "__main__":
