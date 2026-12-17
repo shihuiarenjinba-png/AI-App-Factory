@@ -57,8 +57,43 @@ try:
         def open_baseline():
             window.set_focus()
             keyboard.send_keys("^o")
-            dialog = Desktop(backend="uia").window(title_re=".*Open.*")
-            dialog.wait("visible", timeout=15)
+
+            # Tk's Windows filedialog is a native common dialog (#32770).
+            # UIA title-only lookup is unreliable on Windows Server runners:
+            # the dialog is visibly open, but its accessible title may be absent.
+            # Discover its HWND through Win32 first, then attach UIA to that HWND
+            # for the filename edit. Never fall back to typing into the app window.
+            deadline = time.monotonic() + 15
+            dialog_handle = None
+            diagnostics = []
+            while time.monotonic() < deadline and dialog_handle is None:
+                for backend in ("win32", "uia"):
+                    try:
+                        for candidate in Desktop(backend=backend).windows():
+                            try:
+                                if not candidate.is_visible():
+                                    continue
+                                title = candidate.window_text()
+                                class_name = candidate.class_name()
+                                if class_name == "#32770" or "Open snapshot" in title:
+                                    dialog_handle = candidate.handle
+                                    break
+                            except Exception as exc:
+                                diagnostics.append(f"{backend}:{type(exc).__name__}")
+                        if dialog_handle is not None:
+                            break
+                    except Exception as exc:
+                        diagnostics.append(f"{backend}-desktop:{type(exc).__name__}")
+                if dialog_handle is None:
+                    time.sleep(0.25)
+            if dialog_handle is None:
+                raise AssertionError(
+                    "Native Open snapshot dialog not found; "
+                    + ", ".join(diagnostics[-8:])
+                )
+
+            dialog = Desktop(backend="uia").window(handle=dialog_handle)
+            dialog.wait("visible", timeout=5)
             edits = dialog.descendants(control_type="Edit")
             assert edits, "Open snapshot dialog has no filename edit"
             edits[-1].set_edit_text(str(baseline_path))
