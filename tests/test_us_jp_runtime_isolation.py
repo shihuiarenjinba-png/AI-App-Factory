@@ -54,6 +54,7 @@ class USJPRuntimeIsolationTests(unittest.TestCase):
                 finally:
                     store.close()
             self.assertEqual(jp_db.read_bytes(), before, "US write changed JP database")
+            # Filesystem iteration order differs across Windows and POSIX runners.
             self.assertEqual(
                 sorted(p.name for p in base.iterdir()),
                 ["JPFreelanceLedger", "USFreelanceLedger"],
