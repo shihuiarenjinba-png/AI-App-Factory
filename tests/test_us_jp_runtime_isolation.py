@@ -1,4 +1,4 @@
-""""Runtime US/JP data-boundary regression using real SQLite, without Tk or Store packaging.
+"""Runtime US/JP data-boundary regression using real SQLite, without Tk or Store packaging.
 
 A clean APPDATA sandbox must keep the US ledger in its US-specific directory,
 and neither normal transactions nor review-only tax calculations may modify
